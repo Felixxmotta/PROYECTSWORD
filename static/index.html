@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PROYECTSWORD - Centro de Mando Gamer & Telemetría</title>
+  <link rel="stylesheet" href="/static/css/style.css">
+  <!-- Three.js y OrbitControls desde CDN confiables -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+
+  <!-- Contenedor 3D Three.js -->
+  <div id="canvas-container"></div>
+
+  <!-- HUD SUPERIOR ESTILO AGE OF EMPIRES (RECURSOS Y TELEMETRÍA) -->
+  <header id="top-hud">
+    <div class="hud-title-badge">
+      <span style="font-size: 18px;">⚔️</span>
+      <h1>PROYECTSWORD</h1>
+    </div>
+
+    <!-- Recurso 1: Tokens Gemini Consumidos -->
+    <div class="resource-item" title="Tokens consumidos en el día por modelos de IA (Gemini)">
+      <span class="resource-icon">🪙</span>
+      <div class="resource-info">
+        <span class="resource-label">Tokens Hoy</span>
+        <span class="resource-value gold" id="hud-tokens">0</span>
+      </div>
+    </div>
+
+    <!-- Recurso 2: Costo Estimado USD -->
+    <div class="resource-item" title="Costo estimado en USD de las llamadas API">
+      <span class="resource-icon">💵</span>
+      <div class="resource-info">
+        <span class="resource-label">Costo Est.</span>
+        <span class="resource-value" id="hud-cost">$0.0000</span>
+      </div>
+    </div>
+
+    <!-- Recurso 3: Consultas / Mensajes WhatsApp Atendidos -->
+    <div class="resource-item" title="Peticiones procesadas por los agentes">
+      <span class="resource-icon">💬</span>
+      <div class="resource-info">
+        <span class="resource-label">Peticiones</span>
+        <span class="resource-value" id="hud-messages">0</span>
+      </div>
+    </div>
+
+    <!-- Recurso 4: Población de Mundos -->
+    <div class="resource-item" title="Mundos activos en el imperio">
+      <span class="resource-icon">👥</span>
+      <div class="resource-info">
+        <span class="resource-label">Mundos</span>
+        <span class="resource-value" id="hud-agents">6</span>
+      </div>
+    </div>
+
+    <!-- Recurso 5: Salud de la Conexión / Railway -->
+    <div class="resource-item" title="Estado de la conexión central">
+      <span class="resource-icon" id="railway-status-dot" style="color: #34d399; font-size: 14px;">●</span>
+      <div class="resource-info">
+        <span class="resource-label">Railway Hub</span>
+        <span class="resource-value" id="railway-status-text" style="font-size: 11px;">Conectando...</span>
+      </div>
+    </div>
+
+    <!-- Acciones Rápidas del HUD -->
+    <div class="hud-actions">
+      <button class="hud-btn" id="sound-toggle-btn" onclick="toggleAudio()">🔊 Sonido</button>
+      <button class="hud-btn" onclick="resetCamera()">🎥 Vista General</button>
+      
+      <!-- Menú de pruebas en vivo -->
+      <button class="hud-btn sim-btn" onclick="triggerSimulation('chat_message')" title="Simular mensaje entrante de WhatsApp">📲 Davymat</button>
+      <button class="hud-btn sim-btn" onclick="triggerSimulation('ecommerce_order')" title="Simular venta automatizada de E-Commerce">🛒 E-Com</button>
+      <button class="hud-btn sim-btn" onclick="triggerSimulation('stand_event')" title="Simular evento en estadio El Campín">⚽ Stand</button>
+      <button class="hud-btn sim-btn" onclick="triggerSimulation('sports_bet_value')" title="Simular cuota de alto valor calculada">📈 Apuestas</button>
+      <button class="hud-btn sim-btn" onclick="triggerSimulation('gym_done')" title="Simular cumplimiento de rutina en Gym">💪 Gym</button>
+      <button class="hud-btn sim-btn" onclick="triggerSimulation('english_done')" title="Simular práctica de inglés completada">🇬🇧 Inglés</button>
+    </div>
+  </header>
+
+  <!-- DOCK LATERAL IZQUIERDO: SELECCIÓN RÁPIDA DE ISLAS / MUNDOS -->
+  <nav id="islands-sidebar">
+    <div class="sidebar-header">
+      <span style="font-size: 14px;">🏝️</span>
+      <span>MUNDOS</span>
+    </div>
+    <button class="island-chip active" onclick="focusIsland('CHATBOTDAVYMAT')">🤖 Chatbot DavyMat</button>
+    <button class="island-chip" onclick="focusIsland('ECOMMERCE')">🛒 E-Commerce</button>
+    <button class="island-chip" onclick="focusIsland('STAND')">⚽ Stand Eventos</button>
+    <button class="island-chip" onclick="focusIsland('APUESTASDEPORTIVAS')">📈 Apuestas IA</button>
+    <button class="island-chip" onclick="focusIsland('CRECIMIENTO_PERSONAL')">🌱 Crecimiento Personal</button>
+    <button class="island-chip" onclick="focusIsland('FONDOVECINOSDELAMESA')">🪙 Fondo Vecinos</button>
+  </nav>
+
+  <!-- GLOBOS DE PENSAMIENTO / DIÁLOGO 3D TIPO THE SIMS -->
+  <div id="bubble-davymat" class="speech-bubble bubble-davymat" style="display: none;">
+    <span class="bubble-text">¡Listo para responder chats! 🤖</span>
+  </div>
+
+  <div id="bubble-fondo" class="speech-bubble bubble-fondo" style="display: none;">
+    <span class="bubble-text">Todo cuadrado por aquí 🪙</span>
+  </div>
+
+  <div id="bubble-ecommerce" class="speech-bubble bubble-ecommerce" style="display: none;">
+    <span class="bubble-text">¡Preparando el marketplace! 🛒📦</span>
+  </div>
+
+  <div id="bubble-stand" class="speech-bubble bubble-stand" style="display: none;">
+    <span class="bubble-text">¡La foto más instagrameable de El Campín! 📸⚽🍺</span>
+  </div>
+
+  <div id="bubble-apuestas" class="speech-bubble bubble-apuestas" style="display: none;">
+    <span class="bubble-text">Calculando +EV y Kelly Criterion 📈⚽</span>
+  </div>
+
+  <div id="bubble-crecimiento" class="speech-bubble bubble-crecimiento" style="display: none;">
+    <span class="bubble-text">¡Fuerza en el Gym y fluidez en Inglés! 🏋️‍♂️📚</span>
+  </div>
+
+  <!-- PANEL LATERAL TIPO THE SIMS (INSPECTOR DE AGENTE / PROYECTO SELECCIONADO) -->
+  <aside id="sims-card">
+    <div class="sims-header">
+      <div class="sims-avatar-row">
+        <div class="sims-plumbob" id="sims-plumbob"></div>
+        <div class="sims-title">
+          <div style="display: flex; align-items: center;">
+            <h2 id="sims-name">DavyBot</h2>
+            <span class="stage-tag" id="sims-stage">En Desarrollo</span>
+          </div>
+          <span id="sims-role">IA & WhatsApp Assistant</span>
+        </div>
+      </div>
+      <button class="close-btn" onclick="closeSimsCard()" title="Cerrar panel">✕</button>
+    </div>
+
+    <div class="sims-body">
+      <!-- Estadísticas de Estado de Ánimo y Proyecto -->
+      <div class="sims-stat-row">
+        <div class="stat-box">
+          <label>Proyecto Origen</label>
+          <div class="val" id="sims-project-name" style="color: #818cf8;">CHATBOTDAVYMAT</div>
+        </div>
+        <div class="stat-box">
+          <label>Estado de Ánimo</label>
+          <div class="val" id="sims-mood" style="color: #34d399;">Esperando mensajes</div>
+        </div>
+      </div>
+
+      <div class="sims-stat-row">
+        <div class="stat-box">
+          <label>Tokens Gastados</label>
+          <div class="val" id="sims-tokens" style="color: #fcd34d;">0</div>
+        </div>
+        <div class="stat-box">
+          <label>Peticiones / Eventos</label>
+          <div class="val" id="sims-messages" style="color: #67e8f9;">0</div>
+        </div>
+      </div>
+
+      <!-- Tarea actual en vivo -->
+      <div class="sims-thought-box">
+        <span class="thought-icon">💭</span>
+        <div class="thought-text">
+          <strong>Acción en Curso:</strong><br>
+          <span id="sims-task-text">Guardia de atención al cliente activa</span>
+        </div>
+      </div>
+
+      <!-- SECCIÓN CHECKLIST DE DESARROLLO / HÁBITOS -->
+      <div class="checklist-section" id="sims-checklist-section">
+        <div class="checklist-header">
+          <div class="checklist-title">
+            <span>📋</span>
+            <span id="checklist-title-text">Hitos de Desarrollo</span>
+          </div>
+          <span class="checklist-progress-text" id="checklist-progress-text">0/0 (0%)</span>
+        </div>
+        <div class="progress-bar-bg">
+          <div class="progress-bar-fill" id="checklist-progress-bar"></div>
+        </div>
+        <div class="checklist-items" id="checklist-items-container">
+          <!-- Items renderizados dinámicamente con checkboxes -->
+        </div>
+      </div>
+
+      <!-- Gestor de Órdenes (Bidireccionalidad) -->
+      <div class="sims-actions-title">🕹 Enviar Órdenes al Proyecto</div>
+      <div class="sims-actions-grid">
+        <button class="action-btn" onclick="sendOrder('ping')">
+          <span>⚡</span> Forzar Ping
+        </button>
+        <button class="action-btn" onclick="sendOrder('sync')">
+          <span>🔄</span> Sincronizar
+        </button>
+        <button class="action-btn" onclick="sendOrder('pause')">
+          <span>⏸</span> Pausar Tareas
+        </button>
+        <button class="action-btn" onclick="sendOrder('test_run')">
+          <span>🧪</span> Test Diagnóstico
+        </button>
+      </div>
+
+      <!-- Historial de Logs Recientes -->
+      <div class="sims-actions-title" style="margin-top: 4px;">📜 Telemetría & Logs Recientes</div>
+      <div class="logs-container" id="sims-logs">
+        <div class="log-item info"><span class="log-time">[00:00]</span> <span>Inicializando monitor...</span></div>
+      </div>
+    </div>
+  </aside>
+
+  <script src="/static/js/app.js"></script>
+</body>
+</html>

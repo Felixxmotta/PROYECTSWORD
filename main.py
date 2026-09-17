@@ -1,0 +1,656 @@
+import asyncio
+import json
+import time
+from datetime import datetime
+from typing import Dict, List, Optional, Any
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+
+app = FastAPI(title="PROYECTSWORD - Centro de Mando Gamer & Telemetría")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# --- MODELOS DE DATOS ---
+class TokenPayload(BaseModel):
+    prompt: int = 0
+    candidates: int = 0
+    total: int = 0
+    cost: float = 0.0
+
+class EventPayload(BaseModel):
+    project_id: str
+    agent_id: Optional[str] = None
+    status: str = "working"  # idle, working, error, celebrating, sleeping
+    message: str
+    tokens: Optional[TokenPayload] = None
+    increment_messages: int = 0
+    metadata: Optional[Dict[str, Any]] = None
+
+class OrderPayload(BaseModel):
+    project_id: str
+    agent_id: Optional[str] = None
+    command: str  # e.g. "ping", "restart", "pause", "simulate_job", "send_test_message"
+    params: Optional[Dict[str, Any]] = None
+
+class ChecklistTogglePayload(BaseModel):
+    task_id: str
+    done: Optional[bool] = None
+
+# --- ESTADO CENTRAL EN MEMORIA ---
+WORLD_STATE = {
+    "summary": {
+        "total_tokens_today": 0,
+        "total_cost_today_usd": 0.0,
+        "total_messages_today": 0,
+        "active_agents": 6,
+        "railway_status": "online",
+        "last_ping_ms": 38
+    },
+    "projects": {
+        "CHATBOTDAVYMAT": {
+            "id": "CHATBOTDAVYMAT",
+            "name": "Chatbot Davymat (WhatsApp & Gemini)",
+            "theme": "tech_tower",
+            "stage": "Producción en Railway",
+            "badge": "IA & LLM WhatsApp",
+            "railway_url": "https://chatbotdavymat.up.railway.app",
+            "status": "idle",
+            "tokens_today": 0,
+            "cost_today": 0.0,
+            "messages_today": 0,
+            "island": {
+                "x": -9,
+                "z": -2,
+                "color": "#4f46e5"
+            },
+            "agents": [
+                {
+                    "id": "davy_bot",
+                    "name": "DavyBot (El Sabio)",
+                    "role": "Asistente WhatsApp & Gemini",
+                    "avatar": "wizard_bean",
+                    "status": "idle",
+                    "mood": "Esperando mensajes",
+                    "current_task": "Guardia de atención al cliente activa",
+                    "bubble": "¡Listo para responder chats! 🤖",
+                    "bubble_time": time.time()
+                }
+            ],
+            "checklist": [
+                {"id": "d1", "title": "Webhook de WhatsApp activo en Meta Cloud API", "done": True, "category": "Producción"},
+                {"id": "d2", "title": "Prompt y memoria de contexto con Gemini Flash", "done": True, "category": "Producción"},
+                {"id": "d3", "title": "Enlace directo con catálogo de E-Commerce", "done": False, "category": "Integración"},
+                {"id": "d4", "title": "Envío automático de cotizaciones en PDF al cliente", "done": False, "category": "Mejora"}
+            ],
+            "logs": [
+                {"time": datetime.now().strftime("%H:%M:%S"), "text": "Servicio CHATBOTDAVYMAT enlazado a PROYECTSWORD.", "type": "info"}
+            ],
+            "pending_orders": []
+        },
+        "FONDOVECINOSDELAMESA": {
+            "id": "FONDOVECINOSDELAMESA",
+            "name": "Fondo Vecinos de la Mesa",
+            "theme": "gold_vault",
+            "stage": "Producción en Railway",
+            "badge": "Streamlit & Finanzas",
+            "railway_url": "https://fondovecinos.up.railway.app",
+            "status": "idle",
+            "tokens_today": 0,
+            "cost_today": 0.0,
+            "messages_today": 0,
+            "island": {
+                "x": 9,
+                "z": -2,
+                "color": "#10b981"
+            },
+            "agents": [
+                {
+                    "id": "fondo_accountant",
+                    "name": "Don Frijol (El Contador)",
+                    "role": "Gestor de Ahorros y Liquidaciones",
+                    "avatar": "accountant_bean",
+                    "status": "idle",
+                    "mood": "Cuentas en orden",
+                    "current_task": "Monitoreando consultas de balances",
+                    "bubble": "Todo cuadrado por aquí 🪙",
+                    "bubble_time": time.time()
+                }
+            ],
+            "checklist": [
+                {"id": "f1", "title": "Cálculo de rendimientos mensuales automatizado", "done": True, "category": "Finanzas"},
+                {"id": "f2", "title": "Generación de extractos en Streamlit", "done": True, "category": "Finanzas"},
+                {"id": "f3", "title": "Notificaciones automáticas de cuota vía WhatsApp", "done": False, "category": "Roadmap"}
+            ],
+            "logs": [
+                {"time": datetime.now().strftime("%H:%M:%S"), "text": "Servicio FONDOVECINOSDELAMESA enlazado a PROYECTSWORD.", "type": "info"}
+            ],
+            "pending_orders": []
+        },
+        "ECOMMERCE": {
+            "id": "ECOMMERCE",
+            "name": "E-Commerce Automatizado",
+            "theme": "automated_market",
+            "stage": "En Desarrollo (Roadmap)",
+            "badge": "Ventas & Catálogo IA",
+            "railway_url": "",
+            "status": "idle",
+            "tokens_today": 0,
+            "cost_today": 0.0,
+            "messages_today": 0,
+            "island": {
+                "x": -11,
+                "z": 10,
+                "color": "#ec4899"
+            },
+            "agents": [
+                {
+                    "id": "ecom_bot",
+                    "name": "ShopBot (El Mercader)",
+                    "role": "Orquestador de Ventas & Despacho",
+                    "avatar": "merchant_bean",
+                    "status": "idle",
+                    "mood": "Esperando clientes",
+                    "current_task": "Estructurando catálogo de productos y checkout",
+                    "bubble": "¡Marketplace listo para vender! 🛒📦",
+                    "bubble_time": time.time()
+                }
+            ],
+            "checklist": [
+                {"id": "ec1", "title": "Arquitectura y base de datos de productos (SKU, stock, precios)", "done": True, "category": "Arquitectura"},
+                {"id": "ec2", "title": "Integración con pasarela de pago (Wompi / Bold / MercadoPago)", "done": False, "category": "Pagos"},
+                {"id": "ec3", "title": "Conexión directa con Chatbot DavyMat para cierre de ventas por chat", "done": False, "category": "IA"},
+                {"id": "ec4", "title": "Webhooks de confirmación y generación automática de guía de envío", "done": False, "category": "Logística"},
+                {"id": "ec5", "title": "Dashboard en vivo de ventas, carritos abandonados y conversión", "done": False, "category": "Métricas"}
+            ],
+            "logs": [
+                {"time": datetime.now().strftime("%H:%M:%S"), "text": "Isla E-Commerce conectada a Chatbot DavyMat mediante puente comercial.", "type": "info"},
+                {"time": datetime.now().strftime("%H:%M:%S"), "text": "Checklist de desarrollo inicial generado.", "type": "info"}
+            ],
+            "pending_orders": []
+        },
+        "STAND": {
+            "id": "STAND",
+            "name": "Stand Experiencial (Eventos Masivos)",
+            "theme": "stadium_stand",
+            "stage": "En Desarrollo (Roadmap)",
+            "badge": "Fotomatón, Cerveza & Merch",
+            "railway_url": "",
+            "status": "idle",
+            "tokens_today": 0,
+            "cost_today": 0.0,
+            "messages_today": 0,
+            "island": {
+                "x": 11,
+                "z": 10,
+                "color": "#0ea5e9"
+            },
+            "agents": [
+                {
+                    "id": "stand_promoter",
+                    "name": "PromoBean (El Festejero)",
+                    "role": "Director Creativo de Experiencia",
+                    "avatar": "party_bean",
+                    "status": "idle",
+                    "mood": "En reposo para el próximo partido",
+                    "current_task": "Armando kit de pintucaritas, fotos y cervezas",
+                    "bubble": "¡La foto que todos querrán en su Instagram! 📸⚽🍺",
+                    "bubble_time": time.time()
+                }
+            ],
+            "checklist": [
+                {"id": "st1", "title": "Definición del gancho viral: Cerveza económica + Pintucaritas gratis + Foto top", "done": True, "category": "Modelo"},
+                {"id": "st2", "title": "Diseño del backing / photocall temático (Millonarios / El Campín)", "done": False, "category": "Creativo"},
+                {"id": "st3", "title": "Cotización de insumos al por mayor (pinturas antialérgicas, vasos, cerveza)", "done": False, "category": "Costos"},
+                {"id": "st4", "title": "Permiso de espacio temporal y logística de transporte rápido", "done": False, "category": "Logística"},
+                {"id": "st5", "title": "QR en el marco de fotos para viralización en Instagram / TikTok", "done": False, "category": "Marketing"},
+                {"id": "st6", "title": "Cobro rápido por código QR (Nequi / Daviplata)", "done": False, "category": "Caja"}
+            ],
+            "logs": [
+                {"time": datetime.now().strftime("%H:%M:%S"), "text": "Isla Stand Experiencial inaugurada en PROYECTSWORD.", "type": "info"}
+            ],
+            "pending_orders": []
+        },
+        "APUESTASDEPORTIVAS": {
+            "id": "APUESTASDEPORTIVAS",
+            "name": "Agente IA Apuestas Deportivas",
+            "theme": "sports_analytics",
+            "stage": "En Desarrollo (Roadmap)",
+            "badge": "Probabilidad & Value Bets",
+            "railway_url": "",
+            "status": "idle",
+            "tokens_today": 0,
+            "cost_today": 0.0,
+            "messages_today": 0,
+            "island": {
+                "x": 0,
+                "z": -12,
+                "color": "#8b5cf6"
+            },
+            "agents": [
+                {
+                    "id": "quant_bot",
+                    "name": "QuantBean (El Analista)",
+                    "role": "Estratega de Probabilidad Cuantitativa",
+                    "avatar": "quant_bean",
+                    "status": "idle",
+                    "mood": "Monitoreando cuotas con valor",
+                    "current_task": "Calibrando distribuciones Poisson y Criterio de Kelly",
+                    "bubble": "Analizando cuotas con valor esperado positivo 📈⚽",
+                    "bubble_time": time.time()
+                }
+            ],
+            "checklist": [
+                {"id": "ap1", "title": "Modelado matemático de valor esperado (+EV) y gestión de bankroll (Kelly)", "done": True, "category": "Matemática"},
+                {"id": "ap2", "title": "Extractor / Scraper de cuotas en vivo (BetPlay, Wplay, Rushbet)", "done": False, "category": "Scraper"},
+                {"id": "ap3", "title": "Backtesting con base histórica de partidos de fútbol (5 temporadas)", "done": False, "category": "Datos"},
+                {"id": "ap4", "title": "Agente de decisión con LLM para análisis de noticias y alineaciones", "done": False, "category": "IA"},
+                {"id": "ap5", "title": "Bot de alertas en Telegram para oportunidades de cuota con +15% de valor", "done": False, "category": "Alertas"},
+                {"id": "ap6", "title": "Sistema de seguridad y corte de pérdidas (Stop Loss estricto)", "done": False, "category": "Riesgo"}
+            ],
+            "logs": [
+                {"time": datetime.now().strftime("%H:%M:%S"), "text": "Isla de Apuestas Deportivas lista para análisis probabilístico.", "type": "info"}
+            ],
+            "pending_orders": []
+        },
+        "CRECIMIENTO_PERSONAL": {
+            "id": "CRECIMIENTO_PERSONAL",
+            "name": "Crecimiento Personal (RPG de Vida)",
+            "theme": "personal_rpg",
+            "stage": "En Desarrollo (Hábitos & Tracker)",
+            "badge": "Nutrición, Gym & Inglés",
+            "railway_url": "",
+            "status": "idle",
+            "tokens_today": 0,
+            "cost_today": 0.0,
+            "messages_today": 0,
+            "island": {
+                "x": 0,
+                "z": 16,
+                "color": "#f97316"
+            },
+            "subzones": [
+                {"name": "NUTRICIÓN Y GYM", "icon": "💪", "desc": "Macros, fuerza y rutinas diarias"},
+                {"name": "ENGLISH TRAINING", "icon": "🇬🇧", "desc": "Listening, speaking y vocabulario"}
+            ],
+            "agents": [
+                {
+                    "id": "coach_bean",
+                    "name": "Coach Frijol (El Sensei)",
+                    "role": "Mentor de Hábitos, Fitness & Idiomas",
+                    "avatar": "coach_bean",
+                    "status": "idle",
+                    "mood": "Listo para la sesión de hoy",
+                    "current_task": "Supervisando marcas de gimnasio y lección de inglés",
+                    "bubble": "¡Disciplina es libertad! ¡A entrenar y practicar inglés! 🏋️‍♂️📚",
+                    "bubble_time": time.time()
+                }
+            ],
+            "checklist": [
+                {"id": "cp1", "title": "🏋️‍♂️ GYM: Cumplir rutina de fuerza del día con sobrecarga progresiva", "done": False, "category": "Nutrición & Gym"},
+                {"id": "cp2", "title": "🥩 NUTRICIÓN: Cumplir requerimiento diario de proteína y 3L de agua", "done": False, "category": "Nutrición & Gym"},
+                {"id": "cp3", "title": "⚖️ TRACKER: Registrar pesos y marcas personales de la semana (PRs)", "done": False, "category": "Nutrición & Gym"},
+                {"id": "cp4", "title": "🎧 LISTENING: 20 minutos de escucha activa en inglés (Podcast/Tech)", "done": False, "category": "English Training"},
+                {"id": "cp5", "title": "🗣️ SPEAKING: Práctica de conversación o Shadowing (15 min)", "done": False, "category": "English Training"},
+                {"id": "cp6", "title": "📖 VOCABULARIO: Aprender e incorporar 10 expresiones clave en inglés", "done": False, "category": "English Training"}
+            ],
+            "logs": [
+                {"time": datetime.now().strftime("%H:%M:%S"), "text": "Isla Crecimiento Personal fundada con distritos de Fitness e Inglés.", "type": "info"}
+            ],
+            "pending_orders": []
+        }
+    }
+}
+
+# --- GESTOR DE CONEXIONES WEBSOCKET ---
+class ConnectionManager:
+    def __init__(self):
+        self.active_connections: List[WebSocket] = []
+
+    async def connect(self, websocket: WebSocket):
+        await websocket.accept()
+        self.active_connections.append(websocket)
+        # Enviar estado completo inicial
+        await websocket.send_text(json.dumps({
+            "type": "INITIAL_STATE",
+            "data": WORLD_STATE
+        }))
+
+    def disconnect(self, websocket: WebSocket):
+        if websocket in self.active_connections:
+            self.active_connections.remove(websocket)
+
+    async def broadcast(self, message: dict):
+        text = json.dumps(message)
+        for connection in self.active_connections:
+            try:
+                await connection.send_text(text)
+            except Exception:
+                pass
+
+manager = ConnectionManager()
+
+# --- RUTAS DE API ---
+@app.get("/api/v1/state")
+async def get_state():
+    return WORLD_STATE
+
+@app.get("/api/v1/projects")
+async def get_projects():
+    return list(WORLD_STATE["projects"].values())
+
+@app.post("/api/v1/projects/{project_id}/checklist/toggle")
+async def toggle_checklist_item(project_id: str, payload: ChecklistTogglePayload):
+    proj_id = project_id.upper()
+    if proj_id not in WORLD_STATE["projects"]:
+        raise HTTPException(status_code=404, detail="Proyecto no encontrado")
+    
+    proj = WORLD_STATE["projects"][proj_id]
+    item_found = None
+    for item in proj.get("checklist", []):
+        if item["id"] == payload.task_id:
+            if payload.done is not None:
+                item["done"] = payload.done
+            else:
+                item["done"] = not item["done"]
+            item_found = item
+            break
+            
+    if not item_found:
+        raise HTTPException(status_code=404, detail="Tarea no encontrada en checklist")
+
+    status_icon = "✅ Completada" if item_found["done"] else "⏳ Pendiente"
+    agent_name = proj["agents"][0]["name"] if proj.get("agents") else proj_id
+    
+    log_entry = {
+        "time": datetime.now().strftime("%H:%M:%S"),
+        "text": f"📋 [{agent_name}] Check '{item_found['title']}': {status_icon}",
+        "type": "success" if item_found["done"] else "info",
+        "tokens": 0
+    }
+    proj["logs"].insert(0, log_entry)
+    if len(proj["logs"]) > 25:
+        proj["logs"].pop()
+
+    # Si se completó, poner temporalmente al agente a festejar
+    new_agent_status = "celebrating" if item_found["done"] else "working"
+    if proj.get("agents"):
+        proj["agents"][0]["status"] = new_agent_status
+        proj["agents"][0]["bubble"] = f"¡Hito {'completado' if item_found['done'] else 'en progreso'}! 🎯"
+        proj["agents"][0]["bubble_time"] = time.time()
+
+    await manager.broadcast({
+        "type": "CHECKLIST_UPDATED",
+        "project_id": proj_id,
+        "task_id": payload.task_id,
+        "item": item_found,
+        "project_state": proj,
+        "log": log_entry
+    })
+
+    return {"status": "ok", "item": item_found, "project": proj_id}
+
+@app.post("/api/v1/event")
+async def receive_event(event: EventPayload):
+    proj_id = event.project_id.upper()
+    if proj_id not in WORLD_STATE["projects"]:
+        island_count = len(WORLD_STATE["projects"])
+        WORLD_STATE["projects"][proj_id] = {
+            "id": proj_id,
+            "name": proj_id,
+            "theme": "generic_hub",
+            "stage": "En Desarrollo",
+            "badge": "Agente Descentralizado",
+            "railway_url": "",
+            "status": "idle",
+            "tokens_today": 0,
+            "cost_today": 0.0,
+            "messages_today": 0,
+            "island": {
+                "x": (island_count - 1) * 8 - 4,
+                "z": 7,
+                "color": "#f59e0b"
+            },
+            "agents": [
+                {
+                    "id": event.agent_id or f"{proj_id.lower()}_bot",
+                    "name": event.agent_id or "Frijolito Agente",
+                    "role": "Trabajador",
+                    "avatar": "worker_bean",
+                    "status": event.status,
+                    "mood": "Operativo",
+                    "current_task": event.message,
+                    "bubble": event.message,
+                    "bubble_time": time.time()
+                }
+            ],
+            "checklist": [],
+            "logs": [],
+            "pending_orders": []
+        }
+
+    proj = WORLD_STATE["projects"][proj_id]
+    proj["status"] = event.status
+
+    target_agent = None
+    if proj["agents"]:
+        if event.agent_id:
+            for ag in proj["agents"]:
+                if ag["id"] == event.agent_id:
+                    target_agent = ag
+                    break
+        if not target_agent:
+            target_agent = proj["agents"][0]
+        
+        target_agent["status"] = event.status
+        target_agent["current_task"] = event.message
+        target_agent["bubble"] = event.message
+        target_agent["bubble_time"] = time.time()
+        if event.status == "error":
+            target_agent["mood"] = "¡En pánico por fallo!"
+        elif event.status == "celebrating":
+            target_agent["mood"] = "¡Celebrando éxito!"
+        elif event.status == "working":
+            target_agent["mood"] = "En plena faena"
+        else:
+            target_agent["mood"] = "Tranquilo"
+
+    tokens_added = 0
+    cost_added = 0.0
+    if event.tokens:
+        tokens_added = event.tokens.total or (event.tokens.prompt + event.tokens.candidates)
+        cost_added = event.tokens.cost or (tokens_added * 0.00000035)
+        proj["tokens_today"] += tokens_added
+        proj["cost_today"] += cost_added
+        WORLD_STATE["summary"]["total_tokens_today"] += tokens_added
+        WORLD_STATE["summary"]["total_cost_today_usd"] += round(cost_added, 6)
+
+    if event.increment_messages > 0:
+        proj["messages_today"] += event.increment_messages
+        WORLD_STATE["summary"]["total_messages_today"] += event.increment_messages
+
+    log_entry = {
+        "time": datetime.now().strftime("%H:%M:%S"),
+        "text": f"[{target_agent['name'] if target_agent else proj_id}] {event.message}",
+        "type": "error" if event.status == "error" else ("success" if event.status == "celebrating" else "info"),
+        "tokens": tokens_added
+    }
+    proj["logs"].insert(0, log_entry)
+    if len(proj["logs"]) > 25:
+        proj["logs"].pop()
+
+    await manager.broadcast({
+        "type": "EVENT",
+        "project_id": proj_id,
+        "agent_id": target_agent["id"] if target_agent else None,
+        "status": event.status,
+        "message": event.message,
+        "tokens_added": tokens_added,
+        "cost_added": cost_added,
+        "log": log_entry,
+        "summary": WORLD_STATE["summary"],
+        "project_state": proj
+    })
+
+    return {"status": "ok", "project": proj_id, "tokens_processed": tokens_added}
+
+@app.post("/api/v1/order")
+async def dispatch_order(order: OrderPayload):
+    proj_id = order.project_id.upper()
+    if proj_id not in WORLD_STATE["projects"]:
+        raise HTTPException(status_code=404, detail="Proyecto no registrado")
+
+    order_record = {
+        "order_id": f"ord_{int(time.time()*1000)}",
+        "command": order.command,
+        "params": order.params or {},
+        "created_at": datetime.now().strftime("%H:%M:%S"),
+        "status": "dispatched"
+    }
+
+    proj = WORLD_STATE["projects"][proj_id]
+    proj["pending_orders"].append(order_record)
+
+    log_entry = {
+        "time": datetime.now().strftime("%H:%M:%S"),
+        "text": f"🕹 Orden enviada desde el Mando a {proj_id}: '{order.command}'",
+        "type": "order",
+        "tokens": 0
+    }
+    proj["logs"].insert(0, log_entry)
+
+    await manager.broadcast({
+        "type": "ORDER_DISPATCHED",
+        "project_id": proj_id,
+        "agent_id": order.agent_id,
+        "order": order_record,
+        "log": log_entry
+    })
+
+    return {"status": "order_dispatched", "order": order_record}
+
+@app.get("/api/v1/orders/{project_id}")
+async def get_pending_orders(project_id: str):
+    proj_id = project_id.upper()
+    if proj_id not in WORLD_STATE["projects"]:
+        return {"orders": []}
+    orders = list(WORLD_STATE["projects"][proj_id]["pending_orders"])
+    WORLD_STATE["projects"][proj_id]["pending_orders"].clear()
+    return {"orders": orders}
+
+# --- SIMULADOR DE EVENTOS ---
+@app.post("/api/v1/simulate")
+async def simulate_event(scenario: str = "chat_message"):
+    if scenario == "chat_message":
+        return await receive_event(EventPayload(
+            project_id="CHATBOTDAVYMAT",
+            agent_id="davy_bot",
+            status="working",
+            message="📲 WhatsApp entrante: 'Quiero cotizar repuestos para moto'.",
+            increment_messages=1,
+            tokens=TokenPayload(prompt=120, candidates=0, total=120, cost=0.00004)
+        ))
+    elif scenario == "gemini_tokens":
+        return await receive_event(EventPayload(
+            project_id="CHATBOTDAVYMAT",
+            agent_id="davy_bot",
+            status="celebrating",
+            message="✨ Gemini generó la cotización recomendando productos del E-Commerce.",
+            tokens=TokenPayload(prompt=260, candidates=180, total=440, cost=0.00015)
+        ))
+    elif scenario == "ecommerce_order":
+        return await receive_event(EventPayload(
+            project_id="ECOMMERCE",
+            agent_id="ecom_bot",
+            status="celebrating",
+            message="🛒 ¡Nueva venta cerrada desde Chatbot Davymat! $180.000 COP acreditados.",
+            increment_messages=1,
+            tokens=TokenPayload(prompt=90, candidates=40, total=130, cost=0.00004)
+        ))
+    elif scenario == "stand_event":
+        return await receive_event(EventPayload(
+            project_id="STAND",
+            agent_id="stand_promoter",
+            status="celebrating",
+            message="⚽ ¡Partidazo en El Campín! 45 personas se tomaron la foto y compraron promo.",
+            increment_messages=1,
+            tokens=TokenPayload(prompt=0, candidates=0, total=0, cost=0.0)
+        ))
+    elif scenario == "sports_bet_value":
+        return await receive_event(EventPayload(
+            project_id="APUESTASDEPORTIVAS",
+            agent_id="quant_bot",
+            status="celebrating",
+            message="📈 Cuota de alto valor (+EV 18%) detectada en Liga BetPlay. Alerta enviada.",
+            tokens=TokenPayload(prompt=310, candidates=90, total=400, cost=0.00014)
+        ))
+    elif scenario == "gym_done":
+        return await receive_event(EventPayload(
+            project_id="CRECIMIENTO_PERSONAL",
+            agent_id="coach_bean",
+            status="celebrating",
+            message="💪 Rutina de pecho/tríceps completada con nuevo récord de peso (PR).",
+            tokens=TokenPayload(prompt=0, candidates=0, total=0, cost=0.0)
+        ))
+    elif scenario == "english_done":
+        return await receive_event(EventPayload(
+            project_id="CRECIMIENTO_PERSONAL",
+            agent_id="coach_bean",
+            status="celebrating",
+            message="🇬🇧 ¡20 min de Listening + 10 frases practicadas con pronunciación perfecta!",
+            tokens=TokenPayload(prompt=80, candidates=60, total=140, cost=0.00005)
+        ))
+    elif scenario == "liquidation":
+        return await receive_event(EventPayload(
+            project_id="FONDOVECINOSDELAMESA",
+            agent_id="fondo_accountant",
+            status="working",
+            message="📊 Don Frijol está recalculando rendimientos del mes y liquidando cuotas.",
+            increment_messages=1,
+            tokens=TokenPayload(prompt=50, candidates=30, total=80, cost=0.00002)
+        ))
+    elif scenario == "error_500":
+        return await receive_event(EventPayload(
+            project_id="CHATBOTDAVYMAT",
+            agent_id="davy_bot",
+            status="error",
+            message="💥 ¡Alerta! Meta WhatsApp Webhook devolvió timeout 504.",
+            tokens=TokenPayload(prompt=0, candidates=0, total=0, cost=0.0)
+        ))
+    else:
+        return {"status": "unknown_scenario"}
+
+@app.websocket("/ws")
+async def websocket_endpoint(websocket: WebSocket):
+    await manager.connect(websocket)
+    try:
+        while True:
+            data = await websocket.receive_text()
+            try:
+                parsed = json.loads(data)
+                if parsed.get("action") == "ping":
+                    await websocket.send_text(json.dumps({"type": "PONG", "time": time.time()}))
+            except Exception:
+                pass
+    except WebSocketDisconnect:
+        manager.disconnect(websocket)
+
+app.mount("/static", StaticFiles(directory="static"), name="static")
+
+@app.get("/")
+async def serve_index():
+    return FileResponse("static/index.html")
+
+if __name__ == "__main__":
+    import os
+    import uvicorn
+    port = int(os.environ.get("PORT", 8001))
+    uvicorn.run("main:app", host="0.0.0.0", port=port, reload=True)

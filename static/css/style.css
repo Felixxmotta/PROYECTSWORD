@@ -1,0 +1,645 @@
+:root {
+  --aoe-gold: #f6c85f;
+  --aoe-dark-bg: rgba(18, 18, 24, 0.9);
+  --aoe-border: rgba(246, 200, 95, 0.4);
+  --card-bg: rgba(20, 22, 34, 0.96);
+  --text-main: #f3f4f6;
+  --text-muted: #9ca3af;
+  --color-davymat: #6366f1;
+  --color-fondo: #10b981;
+  --color-ecommerce: #ec4899;
+  --color-stand: #0284c7;
+  --color-apuestas: #8b5cf6;
+  --color-crecimiento: #f97316;
+  --accent-fallguys: #ff3388;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+  user-select: none;
+}
+
+body, html {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  background-color: #87ceeb;
+  color: var(--text-main);
+}
+
+#canvas-container {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+}
+
+/* --- HUD SUPERIOR (AGE OF EMPIRES RTS) --- */
+#top-hud {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--aoe-dark-bg);
+  border: 1.5px solid var(--aoe-border);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(12px);
+  padding: 6px 16px;
+  border-radius: 40px;
+  z-index: 10;
+  max-width: 96vw;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.hud-title-badge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 12px;
+  border-right: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+.hud-title-badge h1 {
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  background: linear-gradient(135deg, #ffd700, #ff8c00);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  text-transform: uppercase;
+}
+
+.resource-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.05);
+  transition: transform 0.2s, background 0.2s;
+}
+
+.resource-item:hover {
+  transform: translateY(-2px);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.resource-icon {
+  font-size: 15px;
+  filter: drop-shadow(0 2px 4px rgba(0,0,0,0.3));
+}
+
+.resource-info {
+  display: flex;
+  flex-direction: column;
+}
+
+.resource-label {
+  font-size: 9px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  letter-spacing: 0.5px;
+  font-weight: 600;
+}
+
+.resource-value {
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+}
+
+.resource-value.gold {
+  color: var(--aoe-gold);
+}
+
+.hud-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 4px;
+  padding-left: 8px;
+  border-left: 1px solid rgba(255, 255, 255, 0.15);
+  flex-wrap: wrap;
+}
+
+.hud-btn {
+  background: linear-gradient(135deg, #374151, #1f2937);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: white;
+  border-radius: 18px;
+  padding: 4px 9px;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  transition: all 0.2s ease;
+}
+
+.hud-btn:hover {
+  background: linear-gradient(135deg, #4b5563, #374151);
+  border-color: var(--aoe-gold);
+  transform: translateY(-1px);
+}
+
+.hud-btn.sim-btn {
+  background: linear-gradient(135deg, #ec4899, #db2777);
+  box-shadow: 0 4px 12px rgba(236, 72, 153, 0.25);
+}
+.hud-btn.sim-btn:hover {
+  background: linear-gradient(135deg, #f472b6, #ec4899);
+}
+
+/* --- DOCK LATERAL IZQUIERDO (SELECCIÓN RÁPIDA DE ISLAS / MUNDOS) --- */
+#islands-sidebar {
+  position: absolute;
+  top: 50%;
+  left: 18px;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--aoe-dark-bg);
+  border: 1.5px solid var(--aoe-border);
+  backdrop-filter: blur(14px);
+  padding: 12px 10px;
+  border-radius: 20px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  z-index: 10;
+}
+
+.sidebar-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px 8px 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  color: var(--aoe-gold);
+  text-transform: uppercase;
+}
+
+.island-chip {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #e2e8f0;
+  border-radius: 12px;
+  padding: 8px 14px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+  white-space: nowrap;
+}
+
+.island-chip:hover {
+  background: rgba(255, 255, 255, 0.16);
+  transform: translateX(5px);
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+.island-chip.active {
+  background: linear-gradient(135deg, #f6c85f, #eab308);
+  color: #0f172a;
+  border-color: #ffd700;
+  font-weight: 800;
+  box-shadow: 0 4px 14px rgba(246, 200, 95, 0.45);
+  transform: translateX(6px);
+}
+
+/* --- PANEL LATERAL TIPO THE SIMS (INSPECTOR DE AGENTE / ISLA) --- */
+#sims-card {
+  position: absolute;
+  bottom: 20px;
+  right: 20px;
+  width: 410px;
+  max-width: calc(100vw - 40px);
+  background: var(--card-bg);
+  border: 2px solid var(--aoe-border);
+  border-radius: 24px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(16px);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s ease;
+}
+
+#sims-card.hidden {
+  transform: translateY(120%) scale(0.9);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sims-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02));
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.sims-avatar-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sims-plumbob {
+  width: 20px;
+  height: 28px;
+  background: #34d399;
+  clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
+  animation: plumbob-spin 3s infinite linear, plumbob-glow 1.5s infinite alternate;
+}
+
+@keyframes plumbob-glow {
+  from { filter: drop-shadow(0 0 4px #34d399); }
+  to { filter: drop-shadow(0 0 12px #10b981); }
+}
+
+.sims-title h2 {
+  font-size: 15px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.sims-title span {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.stage-tag {
+  display: inline-block;
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 10px;
+  margin-left: 6px;
+  background: rgba(245, 158, 11, 0.2);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.4);
+}
+
+.stage-tag.production {
+  background: rgba(16, 185, 129, 0.2);
+  color: #34d399;
+  border-color: rgba(16, 185, 129, 0.4);
+}
+
+.close-btn {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  font-size: 18px;
+  cursor: pointer;
+  padding: 4px;
+}
+.close-btn:hover {
+  color: white;
+}
+
+.sims-body {
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 520px;
+  overflow-y: auto;
+}
+
+.sims-stat-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.stat-box {
+  background: rgba(0, 0, 0, 0.35);
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.stat-box label {
+  font-size: 9px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  display: block;
+  margin-bottom: 2px;
+}
+
+.stat-box .val {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.sims-thought-box {
+  background: rgba(99, 102, 241, 0.12);
+  border: 1px dashed rgba(99, 102, 241, 0.4);
+  padding: 10px 12px;
+  border-radius: 14px;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.thought-icon {
+  font-size: 18px;
+}
+
+.thought-text {
+  font-size: 12px;
+  line-height: 1.4;
+  color: #e0e7ff;
+}
+
+/* --- SECCIÓN DE CHECKLIST DE DESARROLLO Y METAS --- */
+.checklist-section {
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.checklist-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.checklist-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--aoe-gold);
+  letter-spacing: 0.5px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.checklist-progress-text {
+  font-size: 11px;
+  font-weight: 700;
+  color: #38bdf8;
+}
+
+.progress-bar-bg {
+  width: 100%;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.progress-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #10b981, #38bdf8);
+  width: 0%;
+  transition: width 0.3s ease;
+}
+
+.checklist-items {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 160px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  padding: 6px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.check-item:hover {
+  background: rgba(255, 255, 255, 0.08);
+  transform: translateX(2px);
+}
+
+.check-item input[type="checkbox"] {
+  margin-top: 2px;
+  cursor: pointer;
+  accent-color: #10b981;
+}
+
+.check-item.done span.title {
+  text-decoration: line-through;
+  color: #9ca3af;
+}
+
+.check-item .category-badge {
+  font-size: 9px;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #93c5fd;
+  white-space: nowrap;
+  margin-right: 4px;
+}
+
+/* Órdenes del Usuario (The Sims / AoE) */
+.sims-actions-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--aoe-gold);
+  letter-spacing: 0.5px;
+  margin-top: 2px;
+}
+
+.sims-actions-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.action-btn {
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: white;
+  padding: 7px 10px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.15s;
+}
+
+.action-btn:hover {
+  background: var(--aoe-gold);
+  color: #111827;
+  border-color: var(--aoe-gold);
+  transform: translateY(-2px);
+}
+
+/* Feed de logs */
+.logs-container {
+  background: rgba(0, 0, 0, 0.4);
+  border-radius: 12px;
+  padding: 8px 10px;
+  max-height: 110px;
+  overflow-y: auto;
+  font-family: monospace;
+  font-size: 10.5px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.log-item {
+  display: flex;
+  gap: 6px;
+  line-height: 1.3;
+}
+
+.log-time {
+  color: #6b7280;
+}
+
+.log-item.info { color: #93c5fd; }
+.log-item.success { color: #86efac; }
+.log-item.error { color: #fca5a5; }
+.log-item.order { color: #fde047; }
+
+/* --- GLOBOS DE DIÁLOGO FLOTANTES (THE SIMS 3D SPEECH BUBBLE) --- */
+.speech-bubble {
+  position: absolute;
+  background: white;
+  color: #111827;
+  padding: 7px 12px;
+  border-radius: 18px;
+  font-size: 11.5px;
+  font-weight: 700;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  z-index: 15;
+  transform: translate(-50%, -100%) scale(0.9);
+  transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s ease;
+  white-space: nowrap;
+  border: 2.5px solid #2563eb;
+}
+
+.speech-bubble::after {
+  content: '';
+  position: absolute;
+  bottom: -9px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-width: 9px 8px 0;
+  border-style: solid;
+  border-color: #2563eb transparent transparent;
+}
+
+.speech-bubble.bubble-davymat {
+  border-color: #4f46e5;
+}
+.speech-bubble.bubble-davymat::after {
+  border-color: #4f46e5 transparent transparent;
+}
+
+.speech-bubble.bubble-fondo {
+  border-color: #059669;
+}
+.speech-bubble.bubble-fondo::after {
+  border-color: #059669 transparent transparent;
+}
+
+.speech-bubble.bubble-ecommerce {
+  border-color: #ec4899;
+}
+.speech-bubble.bubble-ecommerce::after {
+  border-color: #ec4899 transparent transparent;
+}
+
+.speech-bubble.bubble-stand {
+  border-color: #0284c7;
+}
+.speech-bubble.bubble-stand::after {
+  border-color: #0284c7 transparent transparent;
+}
+
+.speech-bubble.bubble-apuestas {
+  border-color: #8b5cf6;
+}
+.speech-bubble.bubble-apuestas::after {
+  border-color: #8b5cf6 transparent transparent;
+}
+
+.speech-bubble.bubble-crecimiento {
+  border-color: #f97316;
+}
+.speech-bubble.bubble-crecimiento::after {
+  border-color: #f97316 transparent transparent;
+}
+
+.speech-bubble.bubble-error {
+  border-color: #ef4444 !important;
+  background: #fee2e2 !important;
+  color: #991b1b !important;
+  animation: shake 0.4s ease;
+}
+.speech-bubble.bubble-error::after {
+  border-color: #ef4444 transparent transparent !important;
+}
+
+@keyframes shake {
+  0%, 100% { transform: translate(-50%, -100%) rotate(0deg); }
+  25% { transform: translate(-55%, -100%) rotate(-4deg); }
+  75% { transform: translate(-45%, -100%) rotate(4deg); }
+}
+
+/* Partículas flotantes de tokens (+240 🪙) */
+.token-fly {
+  position: absolute;
+  color: #ffd700;
+  font-weight: 800;
+  font-size: 14px;
+  text-shadow: 0 2px 8px rgba(0,0,0,0.8);
+  pointer-events: none;
+  z-index: 25;
+  animation: flyUpAndFade 1.4s forwards ease-out;
+}
+
+@keyframes flyUpAndFade {
+  0% { opacity: 0; transform: translate(-50%, 0) scale(0.5); }
+  20% { opacity: 1; transform: translate(-50%, -20px) scale(1.2); }
+  80% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -80px) scale(1); }
+}
