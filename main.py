@@ -1,6 +1,12 @@
 import asyncio
 import json
+import logging
+import os
+import sqlite3
+import threading
 import time
+from contextlib import asynccontextmanager
+from pathlib import Path
 from datetime import datetime
 from typing import Dict, List, Optional, Any
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException
@@ -9,7 +15,23 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-app = FastAPI(title="PROYECTSWORD - Centro de Mando Gamer & Telemetría")
+log = logging.getLogger("uvicorn.error")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Guardado diferido en segundo plano + volcado final al apagar (Railway envía SIGTERM al redeplegar)
+    log.info(f"💾 Persistencia SQLite: {DB_PATH.name} | volumen/ruta persistente configurada: {DURABLE_STORAGE}")
+    if not DURABLE_STORAGE:
+        log.warning("⚠️  Sin volumen: el archivo vive en el disco efímero del contenedor y se pierde al redesplegar. "
+              "Monta un Volume en Railway (define RAILWAY_VOLUME_MOUNT_PATH) o usa DATA_DIR/DB_PATH.")
+    task = asyncio.create_task(_persist_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+        await flush_state(force=True)
+
+app = FastAPI(title="PROYECTSWORD - Centro de Mando Gamer & Telemetría", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -387,6 +409,129 @@ WORLD_STATE = {
     }
 }
 
+# --- PERSISTENCIA DE WORLD_STATE (SQLite, solo librería estándar) ---
+# Ruta: DB_PATH > DATA_DIR > RAILWAY_VOLUME_MOUNT_PATH (volumen de Railway) > ./data (local).
+def _resolve_db_path() -> Path:
+    explicit = os.getenv("DB_PATH")
+    if explicit:
+        return Path(explicit)
+    base = os.getenv("DATA_DIR") or os.getenv("RAILWAY_VOLUME_MOUNT_PATH") or str(Path(__file__).parent / "data")
+    return Path(base) / "world_state.db"
+
+DB_PATH = _resolve_db_path()
+DURABLE_STORAGE = bool(os.getenv("DB_PATH") or os.getenv("DATA_DIR") or os.getenv("RAILWAY_VOLUME_MOUNT_PATH"))
+
+# Solo se persiste lo dinámico; la metadata (nombres, islas, agentes) sigue viniendo del código.
+# "status" no se persiste a propósito: es transitorio y no debe quedar en "error" tras un reinicio.
+PERSISTED_PROJECT_KEYS = ("tokens_today", "cost_today", "messages_today", "logs", "pending_orders", "orders")
+PERSISTED_SUMMARY_KEYS = ("total_tokens_today", "total_cost_today_usd", "total_messages_today")
+DEFAULT_PROJECT_IDS = set(WORLD_STATE["projects"].keys())
+
+_db_lock = threading.Lock()
+_dirty = False
+_last_saved_at: Optional[str] = None
+
+def _db_connect() -> sqlite3.Connection:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(DB_PATH), timeout=10)
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS snapshot ("
+        "id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL, saved_at TEXT NOT NULL)"
+    )
+    return conn
+
+def _build_snapshot() -> dict:
+    snap = {"version": 1, "summary": {k: WORLD_STATE["summary"].get(k) for k in PERSISTED_SUMMARY_KEYS}, "projects": {}}
+    for pid, proj in WORLD_STATE["projects"].items():
+        if pid in DEFAULT_PROJECT_IDS:
+            entry = {k: proj[k] for k in PERSISTED_PROJECT_KEYS if k in proj}
+            entry["checklist_done"] = {it["id"]: bool(it.get("done")) for it in proj.get("checklist", []) if "id" in it}
+            snap["projects"][pid] = {"kind": "default", **entry}
+        else:  # proyecto creado dinámicamente vía /api/v1/event: se guarda completo
+            snap["projects"][pid] = {"kind": "custom", "project": proj}
+    return snap
+
+def _write_snapshot(text: str) -> None:
+    with _db_lock:
+        conn = _db_connect()
+        try:
+            with conn:  # transacción atómica
+                conn.execute(
+                    "INSERT OR REPLACE INTO snapshot (id, data, saved_at) VALUES (1, ?, ?)",
+                    (text, datetime.now().isoformat(timespec="seconds")),
+                )
+        finally:
+            conn.close()
+
+def load_world_state() -> None:
+    """Superpone el último snapshot sobre los valores por defecto. Si falla, arranca limpio sin romper la app."""
+    global _last_saved_at
+    if not DB_PATH.exists():
+        log.info(f"💾 Sin snapshot previo en {DB_PATH.name}: se parte del estado por defecto.")
+        return
+    try:
+        with _db_lock:
+            conn = _db_connect()
+            try:
+                row = conn.execute("SELECT data, saved_at FROM snapshot WHERE id = 1").fetchone()
+            finally:
+                conn.close()
+        if not row:
+            return
+        snap = json.loads(row[0])
+        for k, v in (snap.get("summary") or {}).items():
+            if k in PERSISTED_SUMMARY_KEYS and v is not None:
+                WORLD_STATE["summary"][k] = v
+        for pid, entry in (snap.get("projects") or {}).items():
+            if entry.get("kind") == "custom" and isinstance(entry.get("project"), dict):
+                proj = entry["project"]
+                proj["status"] = "idle"
+                WORLD_STATE["projects"][pid] = proj
+            elif pid in WORLD_STATE["projects"]:
+                proj = WORLD_STATE["projects"][pid]
+                for k in PERSISTED_PROJECT_KEYS:
+                    if k in entry:
+                        proj[k] = entry[k]
+                done_map = entry.get("checklist_done") or {}
+                for it in proj.get("checklist", []):
+                    if it.get("id") in done_map:
+                        it["done"] = bool(done_map[it["id"]])
+        _last_saved_at = row[1]
+        log.info(f"💾 Estado restaurado desde {DB_PATH.name} (guardado {row[1]}).")
+    except Exception as exc:  # DB corrupta o ilegible: no tumbar el servidor
+        log.warning(f"⚠️  No se pudo restaurar el estado ({exc!r}); se usa el estado por defecto.")
+        # Aparta el archivo dañado (se conserva para inspección) para que se cree uno nuevo y el guardado se recupere
+        try:
+            aside = DB_PATH.with_name(f"{DB_PATH.name}.corrupt-{int(time.time())}")
+            DB_PATH.rename(aside)
+            log.warning(f"⚠️  Archivo dañado apartado como {aside.name}")
+        except Exception as exc2:
+            log.warning(f"⚠️  No se pudo apartar el archivo dañado: {exc2!r}")
+
+def mark_dirty() -> None:
+    global _dirty
+    _dirty = True
+
+async def flush_state(force: bool = False) -> None:
+    global _dirty, _last_saved_at
+    if not (_dirty or force):
+        return
+    _dirty = False
+    try:
+        text = json.dumps(_build_snapshot(), ensure_ascii=False)  # instantánea consistente (en el hilo del loop)
+        await asyncio.to_thread(_write_snapshot, text)
+        _last_saved_at = datetime.now().isoformat(timespec="seconds")
+    except Exception as exc:
+        _dirty = True  # reintentar en el próximo ciclo
+        log.warning(f"⚠️  Error guardando el estado: {exc!r}")
+
+async def _persist_loop() -> None:
+    while True:
+        await asyncio.sleep(2)
+        await flush_state()
+
+load_world_state()
+
 # --- GESTOR DE CONEXIONES WEBSOCKET ---
 class ConnectionManager:
     def __init__(self):
@@ -424,6 +569,18 @@ def normalize_project_id(pid: str) -> str:
     return p
 
 # --- RUTAS DE API ---
+@app.get("/api/v1/persistence")
+async def persistence_status():
+    exists = DB_PATH.exists()
+    return {
+        "db_file": DB_PATH.name,
+        "durable_storage_configured": DURABLE_STORAGE,
+        "exists": exists,
+        "size_bytes": DB_PATH.stat().st_size if exists else 0,
+        "last_saved_at": _last_saved_at,
+        "unsaved_changes": _dirty,
+    }
+
 @app.get("/api/v1/state")
 async def get_state():
     return WORLD_STATE
@@ -472,6 +629,7 @@ async def toggle_checklist_item(project_id: str, payload: ChecklistTogglePayload
         proj["agents"][0]["bubble"] = f"¡Hito {'completado' if item_found['done'] else 'en progreso'}! 🎯"
         proj["agents"][0]["bubble_time"] = time.time()
 
+    mark_dirty()
     await manager.broadcast({
         "type": "CHECKLIST_UPDATED",
         "project_id": proj_id,
@@ -572,6 +730,7 @@ async def receive_event(event: EventPayload):
     if len(proj["logs"]) > 25:
         proj["logs"].pop()
 
+    mark_dirty()
     await manager.broadcast({
         "type": "EVENT",
         "project_id": proj_id,
@@ -612,6 +771,7 @@ async def dispatch_order(order: OrderPayload):
     }
     proj["logs"].insert(0, log_entry)
 
+    mark_dirty()
     await manager.broadcast({
         "type": "ORDER_DISPATCHED",
         "project_id": proj_id,
@@ -661,6 +821,7 @@ async def dispatch_order_v2(order: OrderPayload):
     }
     proj["logs"].insert(0, log_entry)
 
+    mark_dirty()
     await manager.broadcast({
         "type": "ORDER_DISPATCHED",
         "project_id": proj_id,
@@ -678,6 +839,7 @@ async def get_pending_orders(project_id: str):
         return {"orders": []}
     orders = list(WORLD_STATE["projects"][proj_id]["pending_orders"])
     WORLD_STATE["projects"][proj_id]["pending_orders"].clear()
+    mark_dirty()
     return {"orders": orders}
 
 # --- SIMULADOR DE EVENTOS ---

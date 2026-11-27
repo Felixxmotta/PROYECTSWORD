@@ -29,3 +29,7 @@ Thumbs.db
 .env.local
 .env.production
 uvicorn.log
+
+# Persistencia local (SQLite)
+data/
+*.db
