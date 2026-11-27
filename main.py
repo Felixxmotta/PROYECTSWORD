@@ -5,10 +5,11 @@ import os
 import sqlite3
 import threading
 import time
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from datetime import datetime
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Optional, Any, Literal
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -62,6 +63,13 @@ class OrderPayload(BaseModel):
     agent_id: Optional[str] = None
     command: str  # e.g. "ping", "restart", "pause", "simulate_job", "send_test_message"
     params: Optional[Dict[str, Any]] = None
+
+class OrderResultPayload(BaseModel):
+    project_id: str
+    status: Literal["executed", "failed"]
+    result: Optional[Any] = None
+    error: Optional[str] = None
+    duration_ms: Optional[int] = None
 
 class ChecklistTogglePayload(BaseModel):
     task_id: str
@@ -782,6 +790,12 @@ async def dispatch_order(order: OrderPayload):
 
     return {"status": "order_dispatched", "order": order_record}
 
+def _find_order(proj: dict, order_id: Optional[str]) -> Optional[dict]:
+    for o in proj.get("orders", []):
+        if o.get("order_id") == order_id:
+            return o
+    return None
+
 MAX_ORDER_HISTORY = 100  # historial de órdenes por proyecto (en memoria)
 
 @app.post("/api/v1/dispatch-order")
@@ -800,7 +814,7 @@ async def dispatch_order_v2(order: OrderPayload):
     proj = WORLD_STATE["projects"][proj_id]
     now = datetime.now()
     order_record = {
-        "order_id": f"ord_{int(time.time()*1000)}",
+        "order_id": f"ord_{int(time.time()*1000)}_{uuid.uuid4().hex[:4]}",
         "command": command,
         "params": order.params or {},
         "agent_id": order.agent_id,
@@ -837,10 +851,64 @@ async def get_pending_orders(project_id: str):
     proj_id = normalize_project_id(project_id)
     if proj_id not in WORLD_STATE["projects"]:
         return {"orders": []}
-    orders = list(WORLD_STATE["projects"][proj_id]["pending_orders"])
-    WORLD_STATE["projects"][proj_id]["pending_orders"].clear()
+    proj = WORLD_STATE["projects"][proj_id]
+    orders = list(proj["pending_orders"])
+    proj["pending_orders"].clear()
+
+    # Las órdenes registradas en el historial pasan a "delivered" (el worker las recogió)
+    for o in orders:
+        rec = _find_order(proj, o.get("order_id"))
+        if rec and rec.get("status") == "confirmed":
+            rec["status"] = "delivered"
+            rec["delivered_at"] = datetime.now().strftime("%H:%M:%S")
+            await manager.broadcast({"type": "ORDER_UPDATED", "project_id": proj_id, "order": rec})
     mark_dirty()
     return {"orders": orders}
+
+def _clip(value: Any, limit: int) -> Optional[str]:
+    """Texto acotado: el resultado se difunde a todos los clientes y se persiste, no puede crecer sin límite."""
+    if value is None:
+        return None
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+@app.post("/api/v1/orders/{order_id}/result")
+async def report_order_result(order_id: str, payload: OrderResultPayload):
+    """El worker informa el resultado de una orden: executed | failed (idempotente si repite el mismo estado)."""
+    proj_id = normalize_project_id(payload.project_id)
+    if proj_id not in WORLD_STATE["projects"]:
+        raise HTTPException(status_code=404, detail="Proyecto no registrado")
+    proj = WORLD_STATE["projects"][proj_id]
+    rec = _find_order(proj, order_id)
+    if not rec:
+        raise HTTPException(status_code=404, detail="Orden no encontrada en el historial")
+
+    if rec.get("status") in ("executed", "failed"):
+        if rec["status"] == payload.status:
+            return {"status": "already_recorded", "order": rec}  # reintento del worker: no duplicar
+        raise HTTPException(status_code=409, detail=f"La orden ya está en estado '{rec['status']}'")
+
+    rec["status"] = payload.status
+    rec["finished_at"] = datetime.now().strftime("%H:%M:%S")
+    rec["result"] = _clip(payload.result, 2000)
+    rec["error"] = _clip(payload.error, 500)
+    rec["duration_ms"] = payload.duration_ms
+
+    ok = payload.status == "executed"
+    log_entry = {
+        "time": rec["finished_at"],
+        "text": (f"✅ Orden '{rec['command']}' ejecutada en {proj_id}" if ok
+                 else f"❌ Orden '{rec['command']}' falló en {proj_id}: {rec['error'] or 'sin detalle'}"),
+        "type": "success" if ok else "error",
+        "tokens": 0
+    }
+    proj["logs"].insert(0, log_entry)
+    if len(proj["logs"]) > 25:
+        proj["logs"].pop()
+
+    mark_dirty()
+    await manager.broadcast({"type": "ORDER_UPDATED", "project_id": proj_id, "order": rec, "log": log_entry})
+    return {"status": payload.status, "order": rec}
 
 # --- SIMULADOR DE EVENTOS ---
 @app.post("/api/v1/simulate")

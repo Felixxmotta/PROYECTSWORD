@@ -2354,7 +2354,7 @@ function renderComponentPanel() {
     <div style="font-size:14px;font-weight:700;">${meta.name}</div>
     <div style="font-size:11px;opacity:.75;">${meta.metric}</div>
     <div style="font-size:12px;font-weight:600;color:#fcd34d;">${componentMetricText(meta, proj)}</div>
-    <div id="sims-component-order-status" style="font-size:12px;font-weight:600;min-height:16px;color:${ORDER_UI_COLORS[orderUi.state]};">${orderUi.text}</div>
+    <div id="sims-component-order-status" style="font-size:12px;font-weight:600;min-height:16px;color:${ORDER_UI_COLORS[orderUi.state]};">${escapeHtml(orderUi.text)}</div>
     <div class="sims-actions-grid">
       <button class="action-btn" ${orderUi.state === 'sending' ? 'disabled' : ''} onclick="dispatchComponentOrder('ping')"><span>⚡</span> Ping</button>
       <button class="action-btn" ${orderUi.state === 'sending' ? 'disabled' : ''} onclick="dispatchComponentOrder('sync')"><span>🔄</span> Sincronizar</button>
@@ -2364,12 +2364,19 @@ function renderComponentPanel() {
 }
 
 // --- DESPACHO DE ÓRDENES A RAILWAY DESDE EL PANEL DEL COMPONENTE ---
-const ORDER_UI_COLORS = { idle: 'inherit', sending: '#67e8f9', ok: '#34d399', error: '#f87171' };
-const ORDER_LABELS = { ping: 'Ping', sync: 'Sincronizar', test_run: 'Diagnóstico' };
-let orderUi = { state: 'idle', text: '' };
+// El texto de logs/resultados/errores viene de workers externos: nunca se inserta como HTML sin escapar
+function escapeHtml(value) {
+  return String(value == null ? '' : value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
 
-function setOrderUi(state, text) {
-  orderUi = { state, text };
+// idle | sending | ok (confirmada por Railway) | delivered (recogida por el worker) | executed | failed | error (fallo de red)
+const ORDER_UI_COLORS = { idle: 'inherit', sending: '#67e8f9', ok: '#34d399', delivered: '#67e8f9', executed: '#34d399', failed: '#f87171', error: '#f87171' };
+const orderUpdates = {}; // order_id -> último estado recibido por WebSocket (puede llegar antes que la respuesta HTTP)
+const ORDER_LABELS = { ping: 'Ping', sync: 'Sincronizar', test_run: 'Diagnóstico' };
+let orderUi = { state: 'idle', text: '', orderId: null };
+
+function setOrderUi(state, text, orderId = null) {
+  orderUi = { state, text, orderId };
   renderComponentPanel(); // el estado vive en orderUi, así sobrevive a los re-render por WebSocket
 }
 
@@ -2399,9 +2406,13 @@ async function dispatchComponentOrder(command) {
     }
     const data = await res.json();
     audio.playSuccessCheck(); // confirmación (Web Audio API)
-    setOrderUi('ok', `✅ Orden confirmada · ${label} · ${data.order.order_id}`);
-    // Vuelve a estado neutro tras unos segundos, si no hubo otra orden mientras tanto
-    setTimeout(() => { if (orderUi.state === 'ok') setOrderUi('idle', ''); }, 6000);
+    const oid = data.order.order_id;
+    const latest = orderUpdates[oid];
+    if (latest && latest.status !== 'confirmed') {
+      applyOrderToPanel(latest, false); // el worker ya respondió antes que esta respuesta HTTP
+    } else {
+      setOrderUi('ok', `✅ Orden confirmada · ${label} · ${oid} · esperando al worker`, oid);
+    }
   } catch (err) {
     console.error('Error al despachar orden:', err);
     audio.playError();
@@ -2550,7 +2561,7 @@ function updateSimsCard() {
   (proj.logs || []).slice(0, 8).forEach(log => {
     const logEl = document.createElement('div');
     logEl.className = `log-item ${log.type || 'info'}`;
-    logEl.innerHTML = `<span class="log-time">[${log.time}]</span> <span>${log.text}</span>`;
+    logEl.innerHTML = `<span class="log-time">[${escapeHtml(log.time)}]</span> <span>${escapeHtml(log.text)}</span>`;
     logsContainer.appendChild(logEl);
   });
 
@@ -2989,6 +3000,8 @@ function connectWebSocket() {
       handleChecklistUpdate(msg);
     } else if (msg.type === "ORDER_DISPATCHED") {
       handleOrderDispatched(msg);
+    } else if (msg.type === "ORDER_UPDATED") {
+      handleOrderUpdated(msg);
     }
   };
 
@@ -3067,6 +3080,47 @@ function handleEventUpdate(data) {
   if (selectedProject === data.project_id) {
     updateSimsCard();
   }
+}
+
+// --- CICLO DE VIDA DE LA ORDEN: confirmed -> delivered -> executed | failed (ORDER_UPDATED por WebSocket) ---
+function orderPanelText(order) {
+  const label = ORDER_LABELS[order.command] || order.command;
+  const short = (v, n = 80) => (v && v.length > n ? v.slice(0, n - 1) + '…' : v);
+  switch (order.status) {
+    case 'delivered': return ['delivered', `📨 Entregada al worker · ${label} · ejecutando...`];
+    case 'executed':  return ['executed', `✅ Orden ejecutada · ${label}${order.result ? ' · ' + short(order.result) : ''}`];
+    case 'failed':    return ['failed', `❌ Falló · ${label}: ${short(order.error) || 'sin detalle'}`];
+    default:          return ['ok', `✅ Orden confirmada · ${label} · ${order.order_id} · esperando al worker`];
+  }
+}
+
+function applyOrderToPanel(order, withFeedback) {
+  const [state, text] = orderPanelText(order);
+  setOrderUi(state, text, order.order_id);
+  if (withFeedback && state === 'executed') audio.playSuccessCheck();
+  if (withFeedback && state === 'failed') audio.playError();
+  if (state === 'executed' || state === 'failed') {
+    setTimeout(() => { if (orderUi.orderId === order.order_id) setOrderUi('idle', ''); }, 12000);
+  }
+}
+
+function handleOrderUpdated(msg) {
+  const order = msg.order;
+  if (!order) return;
+  orderUpdates[order.order_id] = order;
+
+  // Mantener sincronizado el estado local (historial de órdenes y logs del proyecto)
+  const proj = worldState && worldState.projects && worldState.projects[msg.project_id];
+  if (proj) {
+    proj.orders = proj.orders || [];
+    const i = proj.orders.findIndex(o => o.order_id === order.order_id);
+    if (i >= 0) proj.orders[i] = order; else proj.orders.unshift(order);
+    if (msg.log) proj.logs = [msg.log, ...(proj.logs || [])].slice(0, 25);
+  }
+
+  if (order.status === 'failed') reactToEvent({ project_id: msg.project_id, status: 'error' }); // pulso rojo en el edificio
+  if (orderUi.orderId === order.order_id) applyOrderToPanel(order, true);
+  if (selectedProject === msg.project_id) updateSimsCard();
 }
 
 function handleOrderDispatched(data) {
