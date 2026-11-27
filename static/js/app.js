@@ -2109,6 +2109,177 @@ function spawnTokenFlyText(agentId, amount) {
   setTimeout(() => flyEl.remove(), 1400);
 }
 
+// --- EFECTOS REACTIVOS A EVENTOS (partículas de tokens, pulsos, alertas) ---
+// Geometrías/materiales compartidos y pools de objetos para no asignar memoria por evento.
+const FX = {
+  ready: false,
+  particleGeo: null, particleMat: null,
+  ringGeo: null,
+  particles: [], rings: [],
+  glows: [],                 // { comp, color, start, dur }
+  lastRing: {},              // projectId -> timestamp del último pulso (throttle)
+  compByProject: {},         // cache projectId -> componente clave
+  MAX_PARTICLES: 40, MAX_RINGS: 12
+};
+const _fxA = new THREE.Vector3();
+const _fxB = new THREE.Vector3();
+const FX_COLORS = { working: new THREE.Color(0x67e8f9), error: new THREE.Color(0xef4444), gold: new THREE.Color(0xfbbf24) };
+
+function fxInit() {
+  if (FX.ready) return;
+  FX.particleGeo = new THREE.SphereGeometry(0.16, 8, 8);
+  FX.particleMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, blending: THREE.AdditiveBlending, transparent: true, opacity: 0.95, depthWrite: false });
+  FX.ringGeo = new THREE.RingGeometry(0.9, 1.0, 40);
+  for (let i = 0; i < FX.MAX_PARTICLES; i++) {
+    const m = new THREE.Mesh(FX.particleGeo, FX.particleMat);
+    m.visible = false;
+    scene.add(m);
+    FX.particles.push({ mesh: m, active: false, t: 0, delay: 0, dur: 1.6, arc: 5, from: new THREE.Vector3(), to: new THREE.Vector3() });
+  }
+  for (let i = 0; i < FX.MAX_RINGS; i++) {
+    // un material por anillo (opacidad propia), geometría compartida
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
+    const m = new THREE.Mesh(FX.ringGeo, mat);
+    m.rotation.x = -Math.PI / 2;
+    m.visible = false;
+    scene.add(m);
+    FX.rings.push({ mesh: m, active: false, t: 0, dur: 1.5, maxScale: 4.5 });
+  }
+  FX.ready = true;
+}
+
+// Componente clave (cristal, bóveda, grúa, prisma, núcleo) de cada proyecto, si existe
+function fxProjectComponent(pid) {
+  if (pid in FX.compByProject) return FX.compByProject[pid];
+  let found = null;
+  scene.traverse(o => {
+    if (!found && o.userData && o.userData.interactive && findProjectId(o) === pid) found = o;
+  });
+  FX.compByProject[pid] = found;
+  return found;
+}
+
+function fxProjectAnchor(pid, out) {
+  const comp = fxProjectComponent(pid);
+  if (comp) return comp.getWorldPosition(out);
+  const isl = islandsMap[pid];
+  if (isl) return out.set(isl.center.x, 3, isl.center.z);
+  return null;
+}
+
+// 3-5 partículas doradas en arco parabólico hacia el Gran Faro
+function spawnTokenParticles(pid) {
+  if (pid === "FARO_AI" || !pharosOracleCore) return;
+  fxInit();
+  if (!fxProjectAnchor(pid, _fxA)) return;
+  pharosOracleCore.getWorldPosition(_fxB);
+  const n = 3 + Math.floor(Math.random() * 3);
+  const dist = _fxA.distanceTo(_fxB);
+  let spawned = 0;
+  for (const p of FX.particles) {
+    if (p.active) continue;
+    p.active = true;
+    p.t = 0;
+    p.delay = spawned * 0.12;
+    p.dur = 1.4 + Math.min(dist * 0.02, 0.8);
+    p.arc = 4 + dist * 0.18 + Math.random() * 1.5;
+    p.from.copy(_fxA).add(_fxJitter());
+    p.to.copy(_fxB);
+    p.mesh.visible = false;
+    if (++spawned >= n) break;
+  }
+}
+function _fxJitter() {
+  return _fxA.clone().set((Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.8);
+}
+
+function spawnPulseRing(pid, kind) {
+  fxInit();
+  const now = performance.now();
+  if (kind === "working" && now - (FX.lastRing[pid] || 0) < 1200) return;
+  FX.lastRing[pid] = now;
+  const isl = islandsMap[pid];
+  if (!isl) return;
+  const r = FX.rings.find(x => !x.active);
+  if (!r) return;
+  r.active = true;
+  r.t = 0;
+  r.dur = kind === "error" ? 1.8 : 1.5;
+  r.maxScale = kind === "error" ? 5.5 : 4.5;
+  r.mesh.material.color.copy(FX_COLORS[kind] || FX_COLORS.working);
+  r.mesh.position.set(isl.center.x, 1.9, isl.center.z);
+  r.mesh.scale.setScalar(0.5);
+  r.mesh.visible = true;
+}
+
+// Pulso lumínico (emissive) sobre el componente clave del proyecto
+function pulseComponentGlow(comp, color, dur) {
+  if (!comp) return;
+  const existing = FX.glows.find(g => g.comp === comp);
+  const now = performance.now() / 1000;
+  if (existing) { existing.color = color; existing.start = now; existing.dur = dur; return; }
+  FX.glows.push({ comp, color, start: now, dur });
+}
+
+function reactToEvent(data) {
+  if (!scene || !data || !data.project_id) return;
+  const pid = data.project_id;
+  if (data.tokens_added > 0) spawnTokenParticles(pid);
+  if (data.status === "working") {
+    spawnPulseRing(pid, "working");
+    pulseComponentGlow(fxProjectComponent(pid), FX_COLORS.working, 1.2);
+  } else if (data.status === "error") {
+    spawnPulseRing(pid, "error");
+    pulseComponentGlow(fxProjectComponent(pid), FX_COLORS.error, 2.6);
+  }
+}
+
+function updateFx(delta) {
+  if (!FX.ready && FX.glows.length === 0) return;
+  const dt = Math.min(delta, 0.1);
+  const nowS = performance.now() / 1000;
+
+  for (const p of FX.particles) {
+    if (!p.active) continue;
+    if (p.delay > 0) { p.delay -= dt; continue; }
+    p.t += dt / p.dur;
+    if (p.t >= 1) {
+      p.active = false;
+      p.mesh.visible = false;
+      pulseComponentGlow(pharosOracleCore, FX_COLORS.gold, 0.6); // el Faro "recibe" la energía
+      continue;
+    }
+    const t = p.t;
+    p.mesh.position.lerpVectors(p.from, p.to, t);
+    p.mesh.position.y += 4 * p.arc * t * (1 - t);         // arco parabólico
+    const grow = Math.min(t / 0.12, 1);                      // aparece
+    const fade = t > 0.8 ? (1 - t) / 0.2 : 1;               // se desvanece (reduce) al llegar
+    p.mesh.scale.setScalar(Math.max(grow * fade, 0.001));
+    p.mesh.visible = true;
+  }
+
+  for (const r of FX.rings) {
+    if (!r.active) continue;
+    r.t += dt / r.dur;
+    if (r.t >= 1) { r.active = false; r.mesh.visible = false; r.mesh.material.opacity = 0; continue; }
+    r.mesh.scale.setScalar(0.5 + r.t * r.maxScale);
+    r.mesh.material.opacity = 0.55 * (1 - r.t);
+  }
+
+  for (let i = FX.glows.length - 1; i >= 0; i--) {
+    const g = FX.glows[i];
+    const k = (nowS - g.start) / g.dur;
+    const done = k >= 1;
+    const strength = done ? 0 : Math.sin(k * Math.PI) * (0.55 + 0.25 * Math.sin(nowS * 14));
+    g.comp.traverse(o => {
+      if (!o.isMesh || !o.material || !o.material.emissive) return;
+      if (!glowCache.has(o.material)) glowCache.set(o.material, o.material.emissive.clone());
+      o.material.emissive.copy(glowCache.get(o.material)).lerp(g.color, Math.max(strength, 0));
+    });
+    if (done) FX.glows.splice(i, 1);
+  }
+}
+
 // --- BUCLE DE ANIMACIÓN Y RENDER ---
 let clock = new THREE.Clock();
 
@@ -2175,6 +2346,9 @@ function animate() {
 
   // Brillo sutil del componente interactivo bajo el cursor
   applyHoverGlow(time);
+
+  // Efectos reactivos a eventos en vivo (partículas, pulsos, alertas)
+  updateFx(delta);
 
   // Destello fotográfico del Stand
   if (flashLight) {
@@ -2302,6 +2476,8 @@ function handleEventUpdate(data) {
   worldState.summary = data.summary;
   worldState.projects[data.project_id] = data.project_state;
   updateHUD();
+
+  reactToEvent(data);
 
   let targetAgentId = data.agent_id;
   if (!targetAgentId) {
