@@ -202,6 +202,13 @@
         <div class="checklist-items" id="checklist-items-container">
           <!-- Items renderizados dinámicamente con checkboxes -->
         </div>
+        <!-- Agregar una tarea nueva al checklist del proyecto seleccionado -->
+        <div class="checklist-add">
+          <input id="checklist-new-input" type="text" maxlength="200" autocomplete="off"
+                 placeholder="Nueva tarea..." onkeydown="if (event.key === 'Enter') addChecklistItem()" />
+          <button id="checklist-add-btn" class="action-btn" type="button" onclick="addChecklistItem()">+ Agregar</button>
+        </div>
+        <div id="checklist-add-status" class="checklist-add-status"></div>
       </div>
 
       <!-- Gestor de Órdenes (Bidireccionalidad) -->

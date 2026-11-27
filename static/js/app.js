@@ -2574,11 +2574,7 @@ function renderChecklist(proj) {
   container.innerHTML = '';
 
   let checklist = proj.checklist || [];
-  if (checklist.length === 0) {
-    document.getElementById('sims-checklist-section').style.display = 'none';
-    return;
-  }
-
+  // La sección siempre se muestra (aunque esté vacía) para poder agregar tareas
   document.getElementById('sims-checklist-section').style.display = 'flex';
 
   if (proj.id === "DAVYMAT") {
@@ -2600,23 +2596,112 @@ function renderChecklist(proj) {
 
   const total = checklist.length;
   const completed = checklist.filter(item => item.done).length;
-  const pct = total > 0 ? Math.round((completed / total) * 100) : 100;
+  const pct = total > 0 ? Math.round((completed / total) * 100) : 0;
 
   document.getElementById('checklist-progress-text').innerText = `${completed}/${total} (${pct}%)`;
   document.getElementById('checklist-progress-bar').style.width = `${pct}%`;
 
+  if (total === 0) {
+    container.innerHTML = '<div class="checklist-empty">Sin tareas todavía. Agrega la primera abajo.</div>';
+  }
+
+  // Los títulos los escribe el usuario (y persisten): siempre escapados
   checklist.forEach(item => {
     const itemEl = document.createElement('div');
     itemEl.className = `check-item ${item.done ? 'done' : ''}`;
+    const pid = escapeHtml(proj.id), tid = escapeHtml(item.id);
     itemEl.innerHTML = `
-      <input type="checkbox" ${item.done ? 'checked' : ''} onchange="toggleTask('${proj.id}', '${item.id}')" />
-      <div>
-        <span class="category-badge">${item.category || 'Hito'}</span>
-        <span class="title">${item.title}</span>
+      <input type="checkbox" ${item.done ? 'checked' : ''} onchange="toggleTask('${pid}', '${tid}')" />
+      <div class="check-body">
+        <span class="category-badge">${escapeHtml(item.category || 'Hito')}</span>
+        <span class="title">${escapeHtml(item.title)}</span>
       </div>
+      <button class="check-delete" type="button" title="Eliminar tarea" aria-label="Eliminar tarea"
+              onclick="deleteChecklistItem('${pid}', '${tid}', event)">🗑</button>
     `;
     container.appendChild(itemEl);
   });
+}
+
+// --- AGREGAR / ELIMINAR TAREAS DEL CHECKLIST ---
+function setChecklistStatus(text) {
+  const el = document.getElementById('checklist-add-status');
+  if (el) el.textContent = text || '';
+}
+
+async function addChecklistItem() {
+  const input = document.getElementById('checklist-new-input');
+  const btn = document.getElementById('checklist-add-btn');
+  const title = input.value.trim();
+  const projectId = selectedProject;
+  if (!title) {
+    input.classList.add('invalid');
+    setChecklistStatus('Escribe el título de la tarea.');
+    input.focus();
+    return;
+  }
+  input.classList.remove('invalid');
+  setChecklistStatus('');
+  btn.disabled = true;
+  try {
+    const body = { title };
+    if (projectId === 'DAVYMAT') body.submodule = currentDavymatSubmodule; // aparece en la pestaña activa
+    const res = await fetch(`/api/v1/projects/${encodeURIComponent(projectId)}/checklist/add`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : `Error ${res.status}`);
+
+    input.value = '';
+    audio.playCoin();
+    // Inserción inmediata (el WebSocket CHECKLIST_CHANGED lo confirmará de forma idempotente)
+    const proj = worldState && worldState.projects[projectId];
+    if (proj) {
+      proj.checklist = proj.checklist || [];
+      if (!proj.checklist.some(i => i.id === data.item.id)) proj.checklist.push(data.item);
+      if (selectedProject === projectId) updateSimsCard();
+    }
+    input.focus();
+  } catch (err) {
+    console.error('Error al agregar tarea:', err);
+    setChecklistStatus(`No se pudo agregar: ${err.message}`);
+    audio.playError();
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function deleteChecklistItem(projectId, taskId, event) {
+  if (event) event.stopPropagation();
+  const proj = worldState && worldState.projects[projectId];
+  const item = proj && (proj.checklist || []).find(i => i.id === taskId);
+  if (!window.confirm(`¿Eliminar la tarea "${item ? item.title : taskId}"?`)) return;
+  try {
+    const res = await fetch(`/api/v1/projects/${encodeURIComponent(projectId)}/checklist/${encodeURIComponent(taskId)}`, { method: 'DELETE' });
+    if (!res.ok && res.status !== 404) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(typeof data.detail === 'string' ? data.detail : `Error ${res.status}`);
+    }
+    audio.playClick();
+    if (proj) {
+      proj.checklist = (proj.checklist || []).filter(i => i.id !== taskId);
+      if (selectedProject === projectId) updateSimsCard();
+    }
+    setChecklistStatus('');
+  } catch (err) {
+    console.error('Error al eliminar tarea:', err);
+    setChecklistStatus(`No se pudo eliminar: ${err.message}`);
+    audio.playError();
+  }
+}
+
+// Cambios de checklist hechos por otros clientes (o confirmación propia): sin animación de festejo
+function handleChecklistChanged(msg) {
+  if (!worldState || !msg.project_state) return;
+  worldState.projects[msg.project_id] = msg.project_state;
+  if (selectedProject === msg.project_id) updateSimsCard();
 }
 
 async function toggleTask(projectId, taskId) {
@@ -3000,6 +3085,8 @@ function connectWebSocket() {
       handleChecklistUpdate(msg);
     } else if (msg.type === "ORDER_DISPATCHED") {
       handleOrderDispatched(msg);
+    } else if (msg.type === "CHECKLIST_CHANGED") {
+      handleChecklistChanged(msg);
     } else if (msg.type === "ORDER_UPDATED") {
       handleOrderUpdated(msg);
     }

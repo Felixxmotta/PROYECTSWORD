@@ -71,6 +71,11 @@ class OrderResultPayload(BaseModel):
     error: Optional[str] = None
     duration_ms: Optional[int] = None
 
+class ChecklistAddPayload(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    category: Optional[str] = Field(default=None, max_length=40)
+    submodule: Optional[str] = Field(default=None, max_length=60)  # solo se usa en DAVYMAT (pestañas de módulos)
+
 class ChecklistTogglePayload(BaseModel):
     task_id: str
     done: Optional[bool] = None
@@ -434,6 +439,11 @@ DURABLE_STORAGE = bool(os.getenv("DB_PATH") or os.getenv("DATA_DIR") or os.geten
 PERSISTED_PROJECT_KEYS = ("tokens_today", "cost_today", "messages_today", "logs", "pending_orders", "orders")
 PERSISTED_SUMMARY_KEYS = ("total_tokens_today", "total_cost_today_usd", "total_messages_today")
 DEFAULT_PROJECT_IDS = set(WORLD_STATE["projects"].keys())
+DEFAULT_CHECKLIST_IDS = {
+    pid: [it["id"] for it in proj.get("checklist", []) if "id" in it]
+    for pid, proj in WORLD_STATE["projects"].items()
+}
+MAX_CHECKLIST_ITEMS = 200
 
 _db_lock = threading.Lock()
 _dirty = False
@@ -453,7 +463,9 @@ def _build_snapshot() -> dict:
     for pid, proj in WORLD_STATE["projects"].items():
         if pid in DEFAULT_PROJECT_IDS:
             entry = {k: proj[k] for k in PERSISTED_PROJECT_KEYS if k in proj}
-            entry["checklist_done"] = {it["id"]: bool(it.get("done")) for it in proj.get("checklist", []) if "id" in it}
+            # Lista completa (incluye tareas agregadas) + ids por defecto conocidos: lo que falte de ellos fue eliminado
+            entry["checklist"] = proj.get("checklist", [])
+            entry["checklist_seen_ids"] = DEFAULT_CHECKLIST_IDS.get(pid, [])
             snap["projects"][pid] = {"kind": "default", **entry}
         else:  # proyecto creado dinámicamente vía /api/v1/event: se guarda completo
             snap["projects"][pid] = {"kind": "custom", "project": proj}
@@ -500,10 +512,26 @@ def load_world_state() -> None:
                 for k in PERSISTED_PROJECT_KEYS:
                     if k in entry:
                         proj[k] = entry[k]
-                done_map = entry.get("checklist_done") or {}
-                for it in proj.get("checklist", []):
-                    if it.get("id") in done_map:
-                        it["done"] = bool(done_map[it["id"]])
+                if isinstance(entry.get("checklist"), list):
+                    code_items = {it["id"]: it for it in proj.get("checklist", []) if "id" in it}
+                    merged = []
+                    for it in entry["checklist"]:
+                        if not (isinstance(it, dict) and isinstance(it.get("id"), str) and isinstance(it.get("title"), str)):
+                            continue  # entrada dañada: se ignora
+                        base = code_items.get(it["id"])
+                        # Tarea por defecto: metadata del código + estado guardado. Tarea agregada: se conserva tal cual.
+                        merged.append({**base, "done": bool(it.get("done"))} if base else it)
+                    present = {m["id"] for m in merged}
+                    seen = set(entry.get("checklist_seen_ids") or [])
+                    for cid, base in code_items.items():
+                        if cid not in seen and cid not in present:
+                            merged.append(base)  # tarea nueva agregada al código después del último guardado
+                    proj["checklist"] = merged
+                else:  # snapshot antiguo: solo estados de las tareas por defecto
+                    done_map = entry.get("checklist_done") or {}
+                    for it in proj.get("checklist", []):
+                        if it.get("id") in done_map:
+                            it["done"] = bool(done_map[it["id"]])
         _last_saved_at = row[1]
         log.info(f"💾 Estado restaurado desde {DB_PATH.name} (guardado {row[1]}).")
     except Exception as exc:  # DB corrupta o ilegible: no tumbar el servidor
@@ -648,6 +676,60 @@ async def toggle_checklist_item(project_id: str, payload: ChecklistTogglePayload
     })
 
     return {"status": "ok", "item": item_found, "project": proj_id}
+
+def _push_log(proj: dict, text: str, kind: str = "info") -> dict:
+    entry = {"time": datetime.now().strftime("%H:%M:%S"), "text": text, "type": kind, "tokens": 0}
+    proj["logs"].insert(0, entry)
+    if len(proj["logs"]) > 25:
+        proj["logs"].pop()
+    return entry
+
+@app.post("/api/v1/projects/{project_id}/checklist/add")
+async def add_checklist_item(project_id: str, payload: ChecklistAddPayload):
+    proj_id = normalize_project_id(project_id)
+    if proj_id not in WORLD_STATE["projects"]:
+        raise HTTPException(status_code=404, detail="Proyecto no encontrado")
+    title = payload.title.strip()
+    if not title:
+        raise HTTPException(status_code=422, detail="El título no puede estar vacío")
+
+    proj = WORLD_STATE["projects"][proj_id]
+    checklist = proj.setdefault("checklist", [])
+    if len(checklist) >= MAX_CHECKLIST_ITEMS:
+        raise HTTPException(status_code=409, detail=f"Límite de {MAX_CHECKLIST_ITEMS} tareas por proyecto")
+
+    existing = {it.get("id") for it in checklist}
+    item_id = f"t_{uuid.uuid4().hex[:8]}"
+    while item_id in existing:
+        item_id = f"t_{uuid.uuid4().hex[:8]}"
+    item = {"id": item_id, "title": title, "done": False, "category": (payload.category or "").strip() or "Tarea"}
+    if proj_id == "DAVYMAT" and payload.submodule:
+        item["submodule"] = payload.submodule
+    checklist.append(item)
+
+    log_entry = _push_log(proj, f"➕ Tarea agregada: '{title}'", "info")
+    mark_dirty()
+    await manager.broadcast({"type": "CHECKLIST_CHANGED", "action": "added", "project_id": proj_id,
+                             "item": item, "project_state": proj, "log": log_entry})
+    return {"status": "ok", "item": item, "project": proj_id}
+
+@app.delete("/api/v1/projects/{project_id}/checklist/{task_id}")
+async def delete_checklist_item(project_id: str, task_id: str):
+    proj_id = normalize_project_id(project_id)
+    if proj_id not in WORLD_STATE["projects"]:
+        raise HTTPException(status_code=404, detail="Proyecto no encontrado")
+    proj = WORLD_STATE["projects"][proj_id]
+    checklist = proj.get("checklist", [])
+    idx = next((i for i, it in enumerate(checklist) if it.get("id") == task_id), None)
+    if idx is None:
+        raise HTTPException(status_code=404, detail="Tarea no encontrada en checklist")
+    item = checklist.pop(idx)
+
+    log_entry = _push_log(proj, f"🗑 Tarea eliminada: '{item.get('title', task_id)}'", "info")
+    mark_dirty()
+    await manager.broadcast({"type": "CHECKLIST_CHANGED", "action": "removed", "project_id": proj_id,
+                             "item": item, "project_state": proj, "log": log_entry})
+    return {"status": "ok", "removed": item, "project": proj_id}
 
 @app.post("/api/v1/event")
 async def receive_event(event: EventPayload):

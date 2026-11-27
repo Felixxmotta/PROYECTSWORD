@@ -814,3 +814,55 @@ body, html {
   80% { opacity: 1; }
   100% { opacity: 0; transform: translate(-50%, -80px) scale(1); }
 }
+
+
+/* Checklist editable: agregar y eliminar tareas */
+.check-item .check-body { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+
+.check-delete {
+  background: transparent;
+  border: none;
+  color: #9ca3af;
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: 6px;
+  opacity: 0.55;
+  transition: all 0.15s ease;
+}
+
+.check-item:hover .check-delete { opacity: 1; }
+.check-delete:hover { background: rgba(239, 68, 68, 0.2); color: #f87171; }
+
+.checklist-empty {
+  font-size: 11px;
+  color: #9ca3af;
+  text-align: center;
+  padding: 6px 0;
+}
+
+.checklist-add {
+  display: flex;
+  gap: 6px;
+  align-items: stretch;
+}
+
+.checklist-add input {
+  flex: 1;
+  min-width: 0;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  color: white;
+  font-size: 11px;
+  padding: 6px 8px;
+  outline: none;
+}
+
+.checklist-add input:focus { border-color: var(--aoe-gold); }
+.checklist-add input.invalid { border-color: #f87171; }
+.checklist-add .action-btn { white-space: nowrap; justify-content: center; }
+.checklist-add .action-btn:disabled { opacity: 0.5; cursor: wait; transform: none; }
+
+.checklist-add-status { font-size: 10px; min-height: 12px; color: #f87171; }
