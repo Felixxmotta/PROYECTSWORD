@@ -622,6 +622,55 @@ async def dispatch_order(order: OrderPayload):
 
     return {"status": "order_dispatched", "order": order_record}
 
+MAX_ORDER_HISTORY = 100  # historial de órdenes por proyecto (en memoria)
+
+@app.post("/api/v1/dispatch-order")
+async def dispatch_order_v2(order: OrderPayload):
+    """Recibe { project_id, command, params }, la registra en el historial
+    WORLD_STATE["projects"][id]["orders"] y la deja en pending_orders para que
+    el worker del proyecto la recoja con GET /api/v1/orders/{project_id}.
+    "confirmed" significa que Railway registró la orden; no que el worker ya la ejecutó."""
+    proj_id = normalize_project_id(order.project_id)
+    if proj_id not in WORLD_STATE["projects"]:
+        raise HTTPException(status_code=404, detail="Proyecto no registrado")
+    command = (order.command or "").strip()
+    if not command:
+        raise HTTPException(status_code=422, detail="Comando vacío")
+
+    proj = WORLD_STATE["projects"][proj_id]
+    now = datetime.now()
+    order_record = {
+        "order_id": f"ord_{int(time.time()*1000)}",
+        "command": command,
+        "params": order.params or {},
+        "agent_id": order.agent_id,
+        "created_at": now.strftime("%H:%M:%S"),
+        "status": "confirmed"
+    }
+
+    history = proj.setdefault("orders", [])
+    history.insert(0, order_record)
+    del history[MAX_ORDER_HISTORY:]
+    proj["pending_orders"].append(dict(order_record, status="dispatched"))
+
+    log_entry = {
+        "time": order_record["created_at"],
+        "text": f"🕹 Orden '{command}' registrada para {proj_id} ({order_record['order_id']})",
+        "type": "order",
+        "tokens": 0
+    }
+    proj["logs"].insert(0, log_entry)
+
+    await manager.broadcast({
+        "type": "ORDER_DISPATCHED",
+        "project_id": proj_id,
+        "agent_id": order.agent_id,
+        "order": order_record,
+        "log": log_entry
+    })
+
+    return {"status": "confirmed", "order": order_record}
+
 @app.get("/api/v1/orders/{project_id}")
 async def get_pending_orders(project_id: str):
     proj_id = normalize_project_id(project_id)

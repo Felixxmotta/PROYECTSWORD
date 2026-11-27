@@ -2292,6 +2292,7 @@ function selectComponent(comp) {
   audio.playClick();
   focusIsland(pid);          // limpia selectedComponent internamente
   selectedComponent = comp;  // y aquí se fija el componente específico
+  if (orderUi.state !== 'sending') orderUi = { state: 'idle', text: '' };
 
   // Cámara centrada en el componente concreto
   const wp = new THREE.Vector3();
@@ -2353,12 +2354,59 @@ function renderComponentPanel() {
     <div style="font-size:14px;font-weight:700;">${meta.name}</div>
     <div style="font-size:11px;opacity:.75;">${meta.metric}</div>
     <div style="font-size:12px;font-weight:600;color:#fcd34d;">${componentMetricText(meta, proj)}</div>
+    <div id="sims-component-order-status" style="font-size:12px;font-weight:600;min-height:16px;color:${ORDER_UI_COLORS[orderUi.state]};">${orderUi.text}</div>
     <div class="sims-actions-grid">
-      <button class="action-btn" onclick="sendOrder('ping')"><span>⚡</span> Ping</button>
-      <button class="action-btn" onclick="sendOrder('sync')"><span>🔄</span> Sincronizar</button>
-      <button class="action-btn" onclick="sendOrder('test_run')"><span>🧪</span> Diagnóstico</button>
+      <button class="action-btn" ${orderUi.state === 'sending' ? 'disabled' : ''} onclick="dispatchComponentOrder('ping')"><span>⚡</span> Ping</button>
+      <button class="action-btn" ${orderUi.state === 'sending' ? 'disabled' : ''} onclick="dispatchComponentOrder('sync')"><span>🔄</span> Sincronizar</button>
+      <button class="action-btn" ${orderUi.state === 'sending' ? 'disabled' : ''} onclick="dispatchComponentOrder('test_run')"><span>🧪</span> Diagnóstico</button>
       <button class="action-btn" onclick="deselectComponent()"><span>✕</span> Quitar foco</button>
     </div>`;
+}
+
+// --- DESPACHO DE ÓRDENES A RAILWAY DESDE EL PANEL DEL COMPONENTE ---
+const ORDER_UI_COLORS = { idle: 'inherit', sending: '#67e8f9', ok: '#34d399', error: '#f87171' };
+const ORDER_LABELS = { ping: 'Ping', sync: 'Sincronizar', test_run: 'Diagnóstico' };
+let orderUi = { state: 'idle', text: '' };
+
+function setOrderUi(state, text) {
+  orderUi = { state, text };
+  renderComponentPanel(); // el estado vive en orderUi, así sobrevive a los re-render por WebSocket
+}
+
+async function dispatchComponentOrder(command) {
+  if (!selectedComponent || orderUi.state === 'sending') return;
+  const meta = selectedComponent.userData;
+  const projectId = selectedProject;
+  const label = ORDER_LABELS[command] || command;
+
+  audio.playClick();
+  setOrderUi('sending', `📡 Enviando a Railway... (${label})`);
+
+  try {
+    const res = await fetch('/api/v1/dispatch-order', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        project_id: projectId,
+        command: command,
+        params: { component_id: meta.id, component_name: meta.name, component_type: meta.type }
+      })
+    });
+    if (!res.ok) {
+      let detail = res.statusText;
+      try { detail = (await res.json()).detail || detail; } catch (_) {}
+      throw new Error(`${res.status} ${detail}`);
+    }
+    const data = await res.json();
+    audio.playSuccessCheck(); // confirmación (Web Audio API)
+    setOrderUi('ok', `✅ Orden confirmada · ${label} · ${data.order.order_id}`);
+    // Vuelve a estado neutro tras unos segundos, si no hubo otra orden mientras tanto
+    setTimeout(() => { if (orderUi.state === 'ok') setOrderUi('idle', ''); }, 6000);
+  } catch (err) {
+    console.error('Error al despachar orden:', err);
+    audio.playError();
+    setOrderUi('error', `❌ No se pudo enviar (${err.message})`);
+  }
 }
 
 function deselectComponent() {
