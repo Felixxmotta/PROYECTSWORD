@@ -51,48 +51,125 @@ WORLD_STATE = {
         "total_tokens_today": 0,
         "total_cost_today_usd": 0.0,
         "total_messages_today": 0,
-        "active_agents": 6,
+        "active_agents": 7,
         "railway_status": "online",
         "last_ping_ms": 38
     },
     "projects": {
-        "CHATBOTDAVYMAT": {
-            "id": "CHATBOTDAVYMAT",
-            "name": "Chatbot Davymat (WhatsApp & Gemini)",
+        "FARO_AI": {
+            "id": "FARO_AI",
+            "name": "Gran Faro de Alejandría (Núcleo IA)",
+            "theme": "pharos_lighthouse",
+            "stage": "Núcleo Central IA",
+            "badge": "Orquestador Supremo IA",
+            "railway_url": "https://web-production-9d857.up.railway.app",
+            "status": "idle",
+            "tokens_today": 0,
+            "cost_today": 0.0,
+            "messages_today": 0,
+            "island": {
+                "x": 0,
+                "z": 0,
+                "color": "#eab308"
+            },
+            "agents": [
+                {
+                    "id": "faro_guardian",
+                    "name": "Oráculo IA (El Guardián del Faro)",
+                    "role": "Supervisor Global de Modelos & Telemetría",
+                    "avatar": "pharos_oracle",
+                    "status": "idle",
+                    "mood": "Vigilancia activa de los 6 reinos",
+                    "current_task": "Canalizando telemetría, balance de tokens y supervisión de agentes",
+                    "bubble": "¡El Faro ilumina los caminos de todo el imperio! 🏛️✨",
+                    "bubble_time": time.time()
+                }
+            ],
+            "checklist": [
+                {"id": "fa1", "title": "Supervisión de salud de conexión con Railway Hub", "done": True, "category": "Infraestructura"},
+                {"id": "fa2", "title": "Orquestación y balanceo de cuotas de tokens Gemini Flash", "done": True, "category": "IA"},
+                {"id": "fa3", "title": "Matriz de alertas en tiempo real y detección de caídas", "done": True, "category": "Telemetría"},
+                {"id": "fa4", "title": "Enlace autónomo inter-islas (Ventas, Chats y Finanzas)", "done": False, "category": "Ecosistema"}
+            ],
+            "logs": [
+                {"time": datetime.now().strftime("%H:%M:%S"), "text": "Gran Faro de Alejandría activo. Haz de luz barriendo el mar del archipiélago.", "type": "info"},
+                {"time": datetime.now().strftime("%H:%M:%S"), "text": "Telemetría central de PROYECTSWORD enlazada correctamente.", "type": "info"}
+            ],
+            "pending_orders": []
+        },
+        "DAVYMAT": {
+            "id": "DAVYMAT",
+            "name": "DavyMat",
             "theme": "tech_tower",
             "stage": "Producción en Railway",
-            "badge": "IA & LLM WhatsApp",
+            "badge": "Empresa Matriz & Polis Comercial",
             "railway_url": "https://chatbotdavymat.up.railway.app",
             "status": "idle",
             "tokens_today": 0,
             "cost_today": 0.0,
             "messages_today": 0,
             "island": {
-                "x": -9,
-                "z": -2,
+                "x": -16,
+                "z": -9,
                 "color": "#4f46e5"
             },
+            "submodules": [
+                {
+                    "id": "chatbot_davymat",
+                    "name": "Chatbot DavyMat",
+                    "tag": "IA & WhatsApp",
+                    "type": "microproject",
+                    "badge": "Micro-proyecto IA",
+                    "description": "Atención al cliente 24/7 y cotizaciones con Meta Cloud API y Gemini Flash",
+                    "status": "online"
+                },
+                {
+                    "id": "inventario_davymat",
+                    "name": "Catálogo & Repuestos",
+                    "tag": "Inventario",
+                    "type": "function",
+                    "badge": "Función Inventario",
+                    "description": "Base de datos técnica de referencias y precios para motos",
+                    "status": "online"
+                },
+                {
+                    "id": "crm_ventas_davymat",
+                    "name": "Gestión Comercial",
+                    "tag": "Ventas & Caja",
+                    "type": "function",
+                    "badge": "Función Comercial",
+                    "description": "Seguimiento de pedidos, recaudos y pasarelas de pago",
+                    "status": "online"
+                }
+            ],
             "agents": [
                 {
                     "id": "davy_bot",
                     "name": "DavyBot (El Sabio)",
-                    "role": "Asistente WhatsApp & Gemini",
+                    "role": "Asistente WhatsApp & Gemini (Microproyecto DavyMat)",
                     "avatar": "wizard_bean",
                     "status": "idle",
                     "mood": "Esperando mensajes",
                     "current_task": "Guardia de atención al cliente activa",
-                    "bubble": "¡Listo para responder chats! 🤖",
+                    "bubble": "",
                     "bubble_time": time.time()
                 }
             ],
             "checklist": [
-                {"id": "d1", "title": "Webhook de WhatsApp activo en Meta Cloud API", "done": True, "category": "Producción"},
-                {"id": "d2", "title": "Prompt y memoria de contexto con Gemini Flash", "done": True, "category": "Producción"},
-                {"id": "d3", "title": "Enlace directo con catálogo de E-Commerce", "done": False, "category": "Integración"},
-                {"id": "d4", "title": "Envío automático de cotizaciones en PDF al cliente", "done": False, "category": "Mejora"}
+                {"id": "d1", "title": "Webhook de WhatsApp activo en Meta Cloud API", "done": True, "category": "Chatbot IA", "submodule": "chatbot_davymat"},
+                {"id": "d2", "title": "Prompt y memoria de contexto con Gemini Flash", "done": True, "category": "Chatbot IA", "submodule": "chatbot_davymat"},
+                {"id": "d3", "title": "Enlace directo con catálogo de E-Commerce", "done": False, "category": "Chatbot IA", "submodule": "chatbot_davymat"},
+                {"id": "d4", "title": "Envío automático de cotizaciones en PDF al cliente", "done": False, "category": "Chatbot IA", "submodule": "chatbot_davymat"},
+                {"id": "inv1", "title": "Sincronización de BASEDEDATOSPRECIOSDAVYMAT.xlsx", "done": True, "category": "Inventario", "submodule": "inventario_davymat"},
+                {"id": "inv2", "title": "Normalización de referencias y códigos SKU para motos", "done": True, "category": "Catálogo", "submodule": "inventario_davymat"},
+                {"id": "inv3", "title": "Alerta automática de stock crítico en bodega", "done": False, "category": "Operaciones", "submodule": "inventario_davymat"},
+                {"id": "crm1", "title": "Registro de clientes y órdenes confirmadas", "done": True, "category": "Ventas", "submodule": "crm_ventas_davymat"},
+                {"id": "crm2", "title": "Botón de pago rápido por Nequi / Daviplata / Wompi", "done": False, "category": "Caja", "submodule": "crm_ventas_davymat"},
+                {"id": "crm3", "title": "Dashboard de métricas de conversión comercial", "done": False, "category": "Métricas", "submodule": "crm_ventas_davymat"}
             ],
             "logs": [
-                {"time": datetime.now().strftime("%H:%M:%S"), "text": "Servicio CHATBOTDAVYMAT enlazado a PROYECTSWORD.", "type": "info"}
+                {"time": datetime.now().strftime("%H:%M:%S"), "text": "Empresa DavyMat enlazada al Centro de Mando PROYECTSWORD.", "type": "info"},
+                {"time": datetime.now().strftime("%H:%M:%S"), "text": "Microproyecto Chatbot DavyMat activo en guardia de atención.", "type": "info"}
             ],
             "pending_orders": []
         },
@@ -108,8 +185,8 @@ WORLD_STATE = {
             "cost_today": 0.0,
             "messages_today": 0,
             "island": {
-                "x": 9,
-                "z": -2,
+                "x": 16,
+                "z": -9,
                 "color": "#10b981"
             },
             "agents": [
@@ -147,8 +224,8 @@ WORLD_STATE = {
             "cost_today": 0.0,
             "messages_today": 0,
             "island": {
-                "x": -11,
-                "z": 10,
+                "x": -17,
+                "z": 12,
                 "color": "#ec4899"
             },
             "agents": [
@@ -189,8 +266,8 @@ WORLD_STATE = {
             "cost_today": 0.0,
             "messages_today": 0,
             "island": {
-                "x": 11,
-                "z": 10,
+                "x": 17,
+                "z": 12,
                 "color": "#0ea5e9"
             },
             "agents": [
@@ -232,7 +309,7 @@ WORLD_STATE = {
             "messages_today": 0,
             "island": {
                 "x": 0,
-                "z": -12,
+                "z": -20,
                 "color": "#8b5cf6"
             },
             "agents": [
@@ -274,7 +351,7 @@ WORLD_STATE = {
             "messages_today": 0,
             "island": {
                 "x": 0,
-                "z": 16,
+                "z": 20,
                 "color": "#f97316"
             },
             "subzones": [
@@ -338,6 +415,14 @@ class ConnectionManager:
 
 manager = ConnectionManager()
 
+def normalize_project_id(pid: str) -> str:
+    if not pid:
+        return ""
+    p = pid.strip().upper()
+    if p == "CHATBOTDAVYMAT":
+        return "DAVYMAT"
+    return p
+
 # --- RUTAS DE API ---
 @app.get("/api/v1/state")
 async def get_state():
@@ -349,7 +434,7 @@ async def get_projects():
 
 @app.post("/api/v1/projects/{project_id}/checklist/toggle")
 async def toggle_checklist_item(project_id: str, payload: ChecklistTogglePayload):
-    proj_id = project_id.upper()
+    proj_id = normalize_project_id(project_id)
     if proj_id not in WORLD_STATE["projects"]:
         raise HTTPException(status_code=404, detail="Proyecto no encontrado")
     
@@ -400,7 +485,7 @@ async def toggle_checklist_item(project_id: str, payload: ChecklistTogglePayload
 
 @app.post("/api/v1/event")
 async def receive_event(event: EventPayload):
-    proj_id = event.project_id.upper()
+    proj_id = normalize_project_id(event.project_id)
     if proj_id not in WORLD_STATE["projects"]:
         island_count = len(WORLD_STATE["projects"])
         WORLD_STATE["projects"][proj_id] = {
@@ -504,7 +589,7 @@ async def receive_event(event: EventPayload):
 
 @app.post("/api/v1/order")
 async def dispatch_order(order: OrderPayload):
-    proj_id = order.project_id.upper()
+    proj_id = normalize_project_id(order.project_id)
     if proj_id not in WORLD_STATE["projects"]:
         raise HTTPException(status_code=404, detail="Proyecto no registrado")
 
@@ -539,7 +624,7 @@ async def dispatch_order(order: OrderPayload):
 
 @app.get("/api/v1/orders/{project_id}")
 async def get_pending_orders(project_id: str):
-    proj_id = project_id.upper()
+    proj_id = normalize_project_id(project_id)
     if proj_id not in WORLD_STATE["projects"]:
         return {"orders": []}
     orders = list(WORLD_STATE["projects"][proj_id]["pending_orders"])
@@ -551,19 +636,19 @@ async def get_pending_orders(project_id: str):
 async def simulate_event(scenario: str = "chat_message"):
     if scenario == "chat_message":
         return await receive_event(EventPayload(
-            project_id="CHATBOTDAVYMAT",
+            project_id="DAVYMAT",
             agent_id="davy_bot",
             status="working",
-            message="📲 WhatsApp entrante: 'Quiero cotizar repuestos para moto'.",
+            message="📲 WhatsApp entrante a DavyMat: 'Quiero cotizar repuestos para moto'.",
             increment_messages=1,
             tokens=TokenPayload(prompt=120, candidates=0, total=120, cost=0.00004)
         ))
     elif scenario == "gemini_tokens":
         return await receive_event(EventPayload(
-            project_id="CHATBOTDAVYMAT",
+            project_id="DAVYMAT",
             agent_id="davy_bot",
             status="celebrating",
-            message="✨ Gemini generó la cotización recomendando productos del E-Commerce.",
+            message="✨ Chatbot DavyMat: Gemini generó la cotización recomendando productos del E-Commerce.",
             tokens=TokenPayload(prompt=260, candidates=180, total=440, cost=0.00015)
         ))
     elif scenario == "ecommerce_order":
@@ -617,13 +702,14 @@ async def simulate_event(scenario: str = "chat_message"):
             increment_messages=1,
             tokens=TokenPayload(prompt=50, candidates=30, total=80, cost=0.00002)
         ))
-    elif scenario == "error_500":
+    elif scenario == "faro_ai":
         return await receive_event(EventPayload(
-            project_id="CHATBOTDAVYMAT",
-            agent_id="davy_bot",
-            status="error",
-            message="💥 ¡Alerta! Meta WhatsApp Webhook devolvió timeout 504.",
-            tokens=TokenPayload(prompt=0, candidates=0, total=0, cost=0.0)
+            project_id="FARO_AI",
+            agent_id="faro_guardian",
+            status="celebrating",
+            message="🏛️ El Gran Faro emite un haz de sabiduría. Todos los proyectos y agentes operando con máxima sincronía.",
+            increment_messages=1,
+            tokens=TokenPayload(prompt=250, candidates=150, total=400, cost=0.00012)
         ))
     else:
         return {"status": "unknown_scenario"}

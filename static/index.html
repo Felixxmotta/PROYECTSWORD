@@ -68,57 +68,56 @@
 
     <!-- Acciones Rápidas del HUD -->
     <div class="hud-actions">
+      <button class="hud-btn highlight" onclick="focusIsland('FARO_AI')" title="Ir al Gran Faro Central y Núcleo de IA">🏛️ Faro Central (IA)</button>
+      <button class="hud-btn" onclick="resetCamera()" title="Ver todo el archipiélago">🗺️ Archipiélago</button>
+      <button class="hud-btn" id="zoom-toggle-btn" onclick="toggleZoom()" title="Acercar o alejar la vista del mundo seleccionado">🔍 Zoom Isla</button>
       <button class="hud-btn" id="sound-toggle-btn" onclick="toggleAudio()">🔊 Sonido</button>
-      <button class="hud-btn" onclick="resetCamera()">🎥 Vista General</button>
       
       <!-- Menú de pruebas en vivo -->
-      <button class="hud-btn sim-btn" onclick="triggerSimulation('chat_message')" title="Simular mensaje entrante de WhatsApp">📲 Davymat</button>
+      <button class="hud-btn sim-btn" onclick="triggerSimulation('faro_ai')" title="Simular pulso de telemetría del Gran Faro">💡 Faro IA</button>
+      <button class="hud-btn sim-btn" onclick="triggerSimulation('chat_message')" title="Simular mensaje entrante de WhatsApp a Chatbot DavyMat">📲 DavyMat (Chatbot)</button>
       <button class="hud-btn sim-btn" onclick="triggerSimulation('ecommerce_order')" title="Simular venta automatizada de E-Commerce">🛒 E-Com</button>
       <button class="hud-btn sim-btn" onclick="triggerSimulation('stand_event')" title="Simular evento en estadio El Campín">⚽ Stand</button>
       <button class="hud-btn sim-btn" onclick="triggerSimulation('sports_bet_value')" title="Simular cuota de alto valor calculada">📈 Apuestas</button>
       <button class="hud-btn sim-btn" onclick="triggerSimulation('gym_done')" title="Simular cumplimiento de rutina en Gym">💪 Gym</button>
       <button class="hud-btn sim-btn" onclick="triggerSimulation('english_done')" title="Simular práctica de inglés completada">🇬🇧 Inglés</button>
+      <button class="hud-btn sim-btn" onclick="triggerSimulation('liquidation')" title="Simular balance de finanzas">🪙 Finanzas</button>
     </div>
   </header>
 
   <!-- DOCK LATERAL IZQUIERDO: SELECCIÓN RÁPIDA DE ISLAS / MUNDOS -->
   <nav id="islands-sidebar">
     <div class="sidebar-header">
-      <span style="font-size: 14px;">🏝️</span>
-      <span>MUNDOS</span>
+      <span style="font-size: 14px;">🏛️</span>
+      <span>CIUDADES & FARO</span>
     </div>
-    <button class="island-chip active" onclick="focusIsland('CHATBOTDAVYMAT')">🤖 Chatbot DavyMat</button>
-    <button class="island-chip" onclick="focusIsland('ECOMMERCE')">🛒 E-Commerce</button>
-    <button class="island-chip" onclick="focusIsland('STAND')">⚽ Stand Eventos</button>
-    <button class="island-chip" onclick="focusIsland('APUESTASDEPORTIVAS')">📈 Apuestas IA</button>
-    <button class="island-chip" onclick="focusIsland('CRECIMIENTO_PERSONAL')">🌱 Crecimiento Personal</button>
-    <button class="island-chip" onclick="focusIsland('FONDOVECINOSDELAMESA')">🪙 Fondo Vecinos</button>
+    <button class="island-chip faro-chip" onclick="focusIsland('FARO_AI')">✨ 🏛️ Gran Faro IA (Centro)</button>
+    
+    <!-- MUNDO MACRO: DAVYMAT CON SUBMENÚ DE FUNCIONES / MICROPROYECTOS -->
+    <div class="island-group" id="group-DAVYMAT">
+      <button class="island-chip active" id="chip-DAVYMAT" onclick="focusIsland('DAVYMAT')">
+        <span class="chip-main-text">🏛️ DavyMat</span>
+        <span class="macro-badge">EMPRESA</span>
+      </button>
+      <div class="island-submenu" id="submenu-DAVYMAT">
+        <button class="submenu-chip active" id="subchip-chatbot_davymat" onclick="selectSubmodule('chatbot_davymat', event)">
+          <span class="sub-arrow">↳</span> 🤖 Chatbot DavyMat
+        </button>
+        <button class="submenu-chip" id="subchip-inventario_davymat" onclick="selectSubmodule('inventario_davymat', event)">
+          <span class="sub-arrow">↳</span> 📦 Catálogo & Repuestos
+        </button>
+        <button class="submenu-chip" id="subchip-crm_ventas_davymat" onclick="selectSubmodule('crm_ventas_davymat', event)">
+          <span class="sub-arrow">↳</span> 💼 Gestión Comercial
+        </button>
+      </div>
+    </div>
+
+    <button class="island-chip" onclick="focusIsland('FONDOVECINOSDELAMESA')">🪙 Fondo Vecinos (Tesoro)</button>
+    <button class="island-chip" onclick="focusIsland('ECOMMERCE')">🛒 E-Commerce (Ágora)</button>
+    <button class="island-chip" onclick="focusIsland('STAND')">⚽ Stand (Anfiteatro)</button>
+    <button class="island-chip" onclick="focusIsland('APUESTASDEPORTIVAS')">📈 Apuestas IA (Oráculo)</button>
+    <button class="island-chip" onclick="focusIsland('CRECIMIENTO_PERSONAL')">🌱 Crecimiento (Palestra)</button>
   </nav>
-
-  <!-- GLOBOS DE PENSAMIENTO / DIÁLOGO 3D TIPO THE SIMS -->
-  <div id="bubble-davymat" class="speech-bubble bubble-davymat" style="display: none;">
-    <span class="bubble-text">¡Listo para responder chats! 🤖</span>
-  </div>
-
-  <div id="bubble-fondo" class="speech-bubble bubble-fondo" style="display: none;">
-    <span class="bubble-text">Todo cuadrado por aquí 🪙</span>
-  </div>
-
-  <div id="bubble-ecommerce" class="speech-bubble bubble-ecommerce" style="display: none;">
-    <span class="bubble-text">¡Preparando el marketplace! 🛒📦</span>
-  </div>
-
-  <div id="bubble-stand" class="speech-bubble bubble-stand" style="display: none;">
-    <span class="bubble-text">¡La foto más instagrameable de El Campín! 📸⚽🍺</span>
-  </div>
-
-  <div id="bubble-apuestas" class="speech-bubble bubble-apuestas" style="display: none;">
-    <span class="bubble-text">Calculando +EV y Kelly Criterion 📈⚽</span>
-  </div>
-
-  <div id="bubble-crecimiento" class="speech-bubble bubble-crecimiento" style="display: none;">
-    <span class="bubble-text">¡Fuerza en el Gym y fluidez en Inglés! 🏋️‍♂️📚</span>
-  </div>
 
   <!-- PANEL LATERAL TIPO THE SIMS (INSPECTOR DE AGENTE / PROYECTO SELECCIONADO) -->
   <aside id="sims-card">
@@ -136,12 +135,31 @@
       <button class="close-btn" onclick="closeSimsCard()" title="Cerrar panel">✕</button>
     </div>
 
+    <!-- SUBMENÚ INTERNO DAVYMAT EN INSPECTOR -->
+    <div id="sims-davymat-subnav" class="davymat-subnav" style="display: none;">
+      <div class="subnav-title">
+        <span>🏢 Módulos de la Empresa DavyMat</span>
+        <span class="subnav-badge" id="subnav-current-badge">Microproyecto IA</span>
+      </div>
+      <div class="subnav-tabs">
+        <button class="subtab-btn active" id="subtab-chatbot_davymat" onclick="selectSubmodule('chatbot_davymat')">
+          🤖 Chatbot DavyMat
+        </button>
+        <button class="subtab-btn" id="subtab-inventario_davymat" onclick="selectSubmodule('inventario_davymat')">
+          📦 Catálogo & Repuestos
+        </button>
+        <button class="subtab-btn" id="subtab-crm_ventas_davymat" onclick="selectSubmodule('crm_ventas_davymat')">
+          💼 Gestión Comercial
+        </button>
+      </div>
+    </div>
+
     <div class="sims-body">
       <!-- Estadísticas de Estado de Ánimo y Proyecto -->
       <div class="sims-stat-row">
         <div class="stat-box">
           <label>Proyecto Origen</label>
-          <div class="val" id="sims-project-name" style="color: #818cf8;">CHATBOTDAVYMAT</div>
+          <div class="val" id="sims-project-name" style="color: #818cf8;">DAVYMAT ➔ Chatbot</div>
         </div>
         <div class="stat-box">
           <label>Estado de Ánimo</label>

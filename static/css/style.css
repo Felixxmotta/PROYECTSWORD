@@ -224,6 +224,144 @@ body, html {
   transform: translateX(6px);
 }
 
+/* --- SUBMENÚ DE MUNDOS Y FUNCIONES DE EMPRESA --- */
+.island-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.macro-badge {
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+  margin-left: auto;
+}
+
+.island-chip.active .macro-badge {
+  background: rgba(15, 23, 42, 0.35);
+  color: #0f172a;
+}
+
+.island-submenu {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-left: 10px;
+  margin-left: 10px;
+  border-left: 2px solid rgba(246, 200, 95, 0.4);
+  transition: all 0.3s ease;
+}
+
+.submenu-chip {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #cbd5e1;
+  border-radius: 10px;
+  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  text-align: left;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+}
+
+.submenu-chip:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  transform: translateX(4px);
+  border-color: rgba(246, 200, 95, 0.5);
+}
+
+.submenu-chip.active {
+  background: linear-gradient(135deg, #6366f1, #4f46e5);
+  color: #ffffff;
+  border-color: #818cf8;
+  box-shadow: 0 2px 10px rgba(99, 102, 241, 0.4);
+  font-weight: 700;
+  transform: translateX(4px);
+}
+
+.sub-arrow {
+  color: #94a3b8;
+  font-size: 11px;
+}
+
+.submenu-chip.active .sub-arrow {
+  color: #c7d2fe;
+}
+
+/* Subnavegador en el Inspector The Sims para DavyMat */
+.davymat-subnav {
+  padding: 9px 16px 10px;
+  background: rgba(15, 23, 42, 0.65);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.subnav-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10px;
+  font-weight: 700;
+  color: #94a3b8;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.subnav-badge {
+  font-size: 8.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(99, 102, 241, 0.25);
+  color: #a5b4fc;
+}
+
+.subnav-tabs {
+  display: flex;
+  gap: 5px;
+}
+
+.subtab-btn {
+  flex: 1;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #cbd5e1;
+  border-radius: 10px;
+  padding: 5px 6px;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+  text-align: center;
+}
+
+.subtab-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.subtab-btn.active {
+  background: linear-gradient(135deg, #6366f1, #4f46e5);
+  color: #ffffff;
+  border-color: #818cf8;
+  box-shadow: 0 2px 8px rgba(99, 102, 241, 0.4);
+  font-weight: 700;
+}
+
 /* --- PANEL LATERAL TIPO THE SIMS (INSPECTOR DE AGENTE / ISLA) --- */
 #sims-card {
   position: absolute;
@@ -602,11 +740,44 @@ body, html {
   border-color: #8b5cf6 transparent transparent;
 }
 
+.speech-bubble.bubble-faro {
+  border-color: #eab308;
+  background: #fefce8;
+  color: #713f12;
+  box-shadow: 0 8px 25px rgba(234, 179, 8, 0.45);
+}
+.speech-bubble.bubble-faro::after {
+  border-color: #eab308 transparent transparent;
+}
+
 .speech-bubble.bubble-crecimiento {
   border-color: #f97316;
 }
 .speech-bubble.bubble-crecimiento::after {
   border-color: #f97316 transparent transparent;
+}
+
+.island-chip.faro-chip {
+  background: linear-gradient(135deg, rgba(234, 179, 8, 0.2), rgba(202, 138, 4, 0.35));
+  border-color: rgba(234, 179, 8, 0.6);
+  color: #fef08a;
+  font-weight: 700;
+}
+.island-chip.faro-chip:hover {
+  background: linear-gradient(135deg, rgba(234, 179, 8, 0.35), rgba(202, 138, 4, 0.5));
+  border-color: #fde047;
+  box-shadow: 0 0 16px rgba(234, 179, 8, 0.4);
+}
+
+.hud-btn.highlight {
+  background: linear-gradient(135deg, #d97706, #b45309);
+  border-color: #fde047;
+  color: #fef9c3;
+  box-shadow: 0 2px 10px rgba(217, 119, 6, 0.4);
+}
+.hud-btn.highlight:hover {
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  transform: translateY(-2px);
 }
 
 .speech-bubble.bubble-error {
