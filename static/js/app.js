@@ -117,6 +117,18 @@ let crystalMesh = null;
 let oddsPrismMesh = null;
 let flashLight = null;
 
+// --- COMPONENTES INTERACTIVOS (edificios clave con metadatos en userData) ---
+let hoveredComponent = null;   // THREE.Object3D bajo el cursor
+let hoveredAgentId = null;     // id del frijolito bajo el cursor
+let selectedComponent = null;  // THREE.Object3D seleccionado (se muestra en el Códice)
+const glowCache = new Map();   // material -> color emissive original
+const GLOW_COLOR = new THREE.Color(0xffd27a);
+
+function tagComponent(obj, meta) {
+  Object.assign(obj.userData, meta, { interactive: true });
+  return obj;
+}
+
 // Control de cámara cinemática RTS (zoom suave y paneo)
 let targetCameraPos = new THREE.Vector3(0, 42, 48);
 let targetLookAt = new THREE.Vector3(0, 2, 0);
@@ -201,6 +213,7 @@ function initScene() {
 
   window.addEventListener('resize', onWindowResize);
   window.addEventListener('pointerdown', onPointerDown);
+  window.addEventListener('pointermove', onPointerMove);
 }
 
 // --- MAR MEDITERRÁNEO REALISTA CON ONDULACIÓN Y BRILLO SOLAR ---
@@ -944,6 +957,7 @@ function buildAllSculptedIslands() {
   });
   pharosOracleCore = new THREE.Mesh(coreGeo, coreMat);
   pharosOracleCore.position.set(0, 11.3, 0);
+  tagComponent(pharosOracleCore, { id: "faro_core", name: "Núcleo Orquestador IA", type: "system", metric: "Latencia & Estado General" });
   pharosBuilding.add(pharosOracleCore);
 
   const orbitRing = new THREE.Mesh(
@@ -1073,6 +1087,7 @@ function buildAllSculptedIslands() {
   });
   crystalMesh = new THREE.Mesh(crystalGeo, crystalMat);
   crystalMesh.position.set(-2.4, 5.9, -1.0);
+  tagComponent(crystalMesh, { id: "davymat_gemini", name: "Cristal de Inferencia Gemini", type: "llm", metric: "Tokens & Costo USD" });
   townHall.add(crystalMesh);
 
   townHall.position.set(0, 0, -0.8);
@@ -1158,6 +1173,7 @@ function buildAllSculptedIslands() {
     new THREE.MeshLambertMaterial({ color: 0x065f46 })
   );
   vaultRoom.position.set(0, 3.55, -0.1);
+  tagComponent(vaultRoom, { id: "fondo_vault", name: "Bóveda Financiera", type: "db", metric: "Liquidaciones & Balance" });
   bankTemple.add(vaultRoom);
 
   const bankRoof = createPedimentRoof(4.5, 3.8, 1.25, 0xd97706, 0xf8fafc);
@@ -1253,7 +1269,9 @@ function buildAllSculptedIslands() {
   isl3.add(marketGroup);
 
   // Grúa clásica de madera de Ikariam sobre el risco rocoso
-  isl3.add(createIkariamWoodCrane(2.4, 2.0, -1.8, 1.0));
+  const ecomCrane = createIkariamWoodCrane(2.4, 2.0, -1.8, 1.0);
+  tagComponent(ecomCrane, { id: "ecom_crane", name: "Grúa de Despachos", type: "logistics", metric: "Pedidos & Checkout" });
+  isl3.add(ecomCrane);
   isl3.add(createWoodScaffolding(1.2, 0.8, 1.4, 1.8, 1.8, 0.9));
 
   isl3.position.set(pos3.x, 0, pos3.z);
@@ -1418,6 +1436,7 @@ function buildAllSculptedIslands() {
   });
   oddsPrismMesh = new THREE.Mesh(prismGeo, prismMat);
   oddsPrismMesh.position.set(0, 6.5, 0);
+  tagComponent(oddsPrismMesh, { id: "quant_prism", name: "Prisma de Probabilidades", type: "analytics", metric: "Cuotas +EV detectadas" });
   tholosTemple.add(oddsPrismMesh);
 
   tholosTemple.position.set(0, 0, -0.6);
@@ -1594,6 +1613,7 @@ function focusIsland(projectId) {
   if (!info) return;
 
   selectedProject = projectId;
+  selectedComponent = null;
   audio.playClick();
 
   document.querySelectorAll('.island-chip').forEach(chip => {
@@ -1659,6 +1679,7 @@ function selectAgent(agentId, playSound = true, triggerJump = true) {
   if (!agentData) return;
 
   selectedProject = agentData.projectId;
+  selectedComponent = null;
   if (agentData.submoduleId) {
     currentDavymatSubmodule = agentData.submoduleId;
   }
@@ -1687,6 +1708,172 @@ function selectAgent(agentId, playSound = true, triggerJump = true) {
   updateSimsCard();
 }
 
+// --- RAYCASTING DE COMPONENTES: utilidades ---
+function findComponent(obj) {
+  while (obj) {
+    if (obj.userData && obj.userData.interactive) return obj;
+    obj = obj.parent;
+  }
+  return null;
+}
+
+function findAgentId(obj) {
+  for (const [id, ag] of Object.entries(agentsMap)) {
+    if (obj === ag.mesh || ag.mesh.children.includes(obj) || (ag.mesh.userData && ag.mesh.userData.fullBody && ag.mesh.userData.fullBody.children.includes(obj))) {
+      return id;
+    }
+  }
+  return null;
+}
+
+function findProjectId(obj) {
+  while (obj) {
+    if (obj.userData && obj.userData.projectId) return obj.userData.projectId;
+    obj = obj.parent;
+  }
+  return null;
+}
+
+function isOverUI(event) {
+  return !!(event.target.closest && (event.target.closest('#top-hud') || event.target.closest('#islands-sidebar') || event.target.closest('#sims-card')));
+}
+
+function setHoveredComponent(comp) {
+  if (comp === hoveredComponent) return;
+  restoreGlow(hoveredComponent);
+  hoveredComponent = comp;
+}
+
+function restoreGlow(comp) {
+  if (!comp) return;
+  comp.traverse(o => {
+    if (o.isMesh && o.material && glowCache.has(o.material)) {
+      o.material.emissive.copy(glowCache.get(o.material));
+    }
+  });
+}
+
+// Brillo sutil pulsante sobre el componente en hover (se llama desde animate)
+function applyHoverGlow(time) {
+  const pulse = 0.12 + 0.12 * (0.5 + 0.5 * Math.sin(time * 6));
+  const comps = [hoveredComponent];
+  comps.forEach(comp => {
+    if (!comp) return;
+    comp.traverse(o => {
+      if (!o.isMesh || !o.material || !o.material.emissive) return;
+      if (!glowCache.has(o.material)) glowCache.set(o.material, o.material.emissive.clone());
+      o.material.emissive.copy(glowCache.get(o.material)).lerp(GLOW_COLOR, pulse);
+    });
+  });
+}
+
+function onPointerMove(event) {
+  if (!camera || event.buttons) return; // no interferir mientras se arrastra la cámara
+  if (isOverUI(event)) {
+    setHoveredComponent(null);
+    hoveredAgentId = null;
+    document.body.style.cursor = '';
+    return;
+  }
+
+  mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+  mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(mouse, camera);
+  const hits = raycaster.intersectObjects(scene.children, true);
+
+  let comp = null, agentId = null;
+  for (const hit of hits) {
+    comp = findComponent(hit.object);
+    if (comp) break;
+    agentId = findAgentId(hit.object);
+    if (agentId) break;
+  }
+
+  setHoveredComponent(comp);
+  hoveredAgentId = agentId;
+  document.body.style.cursor = (comp || agentId) ? 'pointer' : '';
+}
+
+function selectComponent(comp) {
+  const pid = findProjectId(comp);
+  if (!pid) return;
+  audio.playClick();
+  focusIsland(pid);          // limpia selectedComponent internamente
+  selectedComponent = comp;  // y aquí se fija el componente específico
+
+  // Cámara centrada en el componente concreto
+  const wp = new THREE.Vector3();
+  comp.getWorldPosition(wp);
+  targetLookAt.set(wp.x, wp.y, wp.z);
+  targetCameraPos.set(wp.x, wp.y + 6, wp.z + 13);
+  isTransitioningCamera = true;
+
+  updateSimsCard();
+}
+
+// --- SECCIÓN "COMPONENTE SELECCIONADO" EN EL CÓDICE (se inyecta por JS) ---
+function componentMetricText(meta, proj) {
+  const sum = (worldState && worldState.summary) || {};
+  const projects = Object.values((worldState && worldState.projects) || {});
+  const fmt = n => (n || 0).toLocaleString();
+  switch (meta.id) {
+    case "faro_core": {
+      const working = projects.filter(p => p.status === "working").length;
+      const errors = projects.filter(p => p.status === "error").length;
+      const state = errors ? "⚠ Con incidencias" : "✔ Estable";
+      return `${state} • ${projects.length} proyectos (${working} activos, ${errors} con error) • ${fmt(sum.total_tokens_today)} tokens • US$ ${(sum.total_cost_today_usd || 0).toFixed(4)} hoy • latencia: no medida`;
+    }
+    case "davymat_gemini":
+      return `${fmt(proj.tokens_today)} tokens • US$ ${(proj.cost_today || 0).toFixed(4)} hoy`;
+    case "fondo_vault":
+      return `${fmt(proj.messages_today)} eventos hoy • balance/liquidaciones: no reportados aún`;
+    case "ecom_crane":
+      return `${fmt(proj.messages_today)} eventos hoy • ${(proj.pending_orders || []).length} órdenes pendientes`;
+    case "quant_prism":
+      return `${fmt(proj.messages_today)} eventos hoy • cuotas +EV: no reportadas aún`;
+    default:
+      return "—";
+  }
+}
+
+function renderComponentPanel() {
+  const body = document.querySelector('#sims-card .sims-body');
+  if (!body) return;
+  let panel = document.getElementById('sims-component');
+  if (!panel) {
+    panel = document.createElement('div');
+    panel.id = 'sims-component';
+    panel.style.cssText = 'border:1px solid var(--aoe-gold, #d4a24c); border-radius:10px; padding:8px 10px; background:rgba(212,162,76,0.10); display:flex; flex-direction:column; gap:6px;';
+    body.insertBefore(panel, body.firstChild);
+  }
+  if (!selectedComponent) {
+    panel.style.display = 'none';
+    return;
+  }
+  const meta = selectedComponent.userData;
+  const proj = (worldState && worldState.projects && worldState.projects[selectedProject]) || {};
+  const icons = { system: '🔥', llm: '💎', db: '🏦', logistics: '🏗', analytics: '🔮' };
+  panel.style.display = 'flex';
+  panel.innerHTML = `
+    <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--aoe-gold,#d4a24c);">
+      ${icons[meta.type] || '◆'} Componente seleccionado · ${meta.type}
+    </div>
+    <div style="font-size:14px;font-weight:700;">${meta.name}</div>
+    <div style="font-size:11px;opacity:.75;">${meta.metric}</div>
+    <div style="font-size:12px;font-weight:600;color:#fcd34d;">${componentMetricText(meta, proj)}</div>
+    <div class="sims-actions-grid">
+      <button class="action-btn" onclick="sendOrder('ping')"><span>⚡</span> Ping</button>
+      <button class="action-btn" onclick="sendOrder('sync')"><span>🔄</span> Sincronizar</button>
+      <button class="action-btn" onclick="sendOrder('test_run')"><span>🧪</span> Diagnóstico</button>
+      <button class="action-btn" onclick="deselectComponent()"><span>✕</span> Quitar foco</button>
+    </div>`;
+}
+
+function deselectComponent() {
+  selectedComponent = null;
+  renderComponentPanel();
+}
+
 function onPointerDown(event) {
   if (event.target.closest('#top-hud') || event.target.closest('#islands-sidebar') || event.target.closest('#sims-card')) {
     return;
@@ -1700,6 +1887,11 @@ function onPointerDown(event) {
 
   if (intersects.length > 0) {
     for (let hit of intersects) {
+      const comp = findComponent(hit.object);
+      if (comp) {
+        selectComponent(comp);
+        return;
+      }
       for (const [id, ag] of Object.entries(agentsMap)) {
         if (hit.object === ag.mesh || ag.mesh.children.includes(hit.object) || (ag.mesh.userData && ag.mesh.userData.fullBody && ag.mesh.userData.fullBody.children.includes(hit.object))) {
           selectAgent(id);
@@ -1822,6 +2014,7 @@ function updateSimsCard() {
     logsContainer.appendChild(logEl);
   });
 
+  renderComponentPanel();
   document.getElementById('sims-card').classList.remove('hidden');
 }
 
@@ -1890,6 +2083,7 @@ async function toggleTask(projectId, taskId) {
 }
 
 function closeSimsCard() {
+  selectedComponent = null;
   document.getElementById('sims-card').classList.add('hidden');
 }
 
@@ -1978,6 +2172,9 @@ function animate() {
     oddsPrismMesh.rotation.y = time * 1.3;
     oddsPrismMesh.position.y = 6.5 + Math.sin(time * 2.4) * 0.14;
   }
+
+  // Brillo sutil del componente interactivo bajo el cursor
+  applyHoverGlow(time);
 
   // Destello fotográfico del Stand
   if (flashLight) {
