@@ -116,6 +116,7 @@ let pharosOracleCore = null;
 let crystalMesh = null;
 let oddsPrismMesh = null;
 let flashLight = null;
+let faroFlameOuter = null, faroFlameInner = null, faroFlameLight = null; // brasero perpetuo del Faro
 
 // --- COMPONENTES INTERACTIVOS (edificios clave con metadatos en userData) ---
 let hoveredComponent = null;   // THREE.Object3D bajo el cursor
@@ -163,6 +164,8 @@ function initScene() {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.1;
   container.appendChild(renderer.domElement);
 
   // Controles RTS estilo Ikariam
@@ -175,10 +178,10 @@ function initScene() {
   controls.target.set(0, 2, 0);
 
   // Iluminación cálida de sol mediterráneo
-  const ambientLight = new THREE.AmbientLight(0xf2f8ff, 0.74);
+  const ambientLight = new THREE.AmbientLight(0xf0f9ff, 0.55);
   scene.add(ambientLight);
 
-  const sunLight = new THREE.DirectionalLight(0xfff7e6, 0.98);
+  const sunLight = new THREE.DirectionalLight(0xfff9e6, 1.25);
   sunLight.position.set(42, 55, 30);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.width = 2048;
@@ -192,7 +195,7 @@ function initScene() {
   sunLight.shadow.camera.bottom = -d;
   scene.add(sunLight);
 
-  const hemiLight = new THREE.HemisphereLight(0x7dc6ed, 0x164e63, 0.46);
+  const hemiLight = new THREE.HemisphereLight(0x38bdf8, 0xfef08a, 0.6);
   scene.add(hemiLight);
 
   // Anillo de Selección Dorado
@@ -221,17 +224,18 @@ function buildEnhancedMediterraneanSea() {
   const seaGeo = new THREE.PlaneGeometry(420, 420, 80, 80);
   seaGeo.rotateX(-Math.PI / 2);
 
-  const seaMat = new THREE.MeshStandardMaterial({
-    color: 0x095c7b,
-    roughness: 0.14,
-    metalness: 0.32,
+  // Turquesa cristalino del Egeo con brillo especular dorado bajo el sol
+  const seaMat = new THREE.MeshPhongMaterial({
+    color: 0x06b6d4,
+    specular: 0xffe9a8,
+    shininess: 90,
     transparent: true,
-    opacity: 0.90,
+    opacity: 0.88,
     flatShading: true
   });
 
   seaMesh = new THREE.Mesh(seaGeo, seaMat);
-  seaMesh.position.y = 0.16;
+  seaMesh.position.y = -0.12; // las olas (±0.23) quedan bajo las aguas someras (0.17)
   seaMesh.receiveShadow = true;
   scene.add(seaMesh);
 }
@@ -269,7 +273,12 @@ function createOrganicIslandBase(config) {
     baseHeight = 0.65,
     cliffHeight = 0.85,
     shapeFn = (a) => 1.0,
-    segments = 36
+    segments = 36,
+    // Personalización de terreno por isla (los valores por defecto conservan el aspecto anterior)
+    landColor = 0x5e8538,
+    rockColor = 0x9c8b78,
+    beachColor = 0xdfc17b,
+    beachScale = 1.06
   } = config;
 
   const group = new THREE.Group();
@@ -300,7 +309,7 @@ function createOrganicIslandBase(config) {
   const beachShape = new THREE.Shape();
   for (let s = 0; s <= segments; s++) {
     const a = (s / segments) * Math.PI * 2;
-    const r = (radiusX * 1.06) * shapeFn(a);
+    const r = (radiusX * beachScale) * shapeFn(a);
     const x = Math.cos(a) * r;
     const y = Math.sin(a) * r * (radiusZ / radiusX);
     if (s === 0) beachShape.moveTo(x, y);
@@ -315,7 +324,7 @@ function createOrganicIslandBase(config) {
     bevelThickness: 0.15
   });
   beachGeo.rotateX(-Math.PI / 2);
-  const beachMat = new THREE.MeshLambertMaterial({ color: 0xdfc17b, flatShading: true });
+  const beachMat = new THREE.MeshLambertMaterial({ color: beachColor, flatShading: true });
   const beachMesh = new THREE.Mesh(beachGeo, beachMat);
   beachMesh.position.y = 0.22;
   beachMesh.receiveShadow = true;
@@ -340,7 +349,7 @@ function createOrganicIslandBase(config) {
     bevelThickness: 0.25
   });
   landGeo.rotateX(-Math.PI / 2);
-  const landMat = new THREE.MeshLambertMaterial({ color: 0x5e8538, flatShading: true });
+  const landMat = new THREE.MeshLambertMaterial({ color: landColor, flatShading: true });
   const landMesh = new THREE.Mesh(landGeo, landMat);
   landMesh.position.y = baseHeight;
   landMesh.receiveShadow = true;
@@ -348,7 +357,7 @@ function createOrganicIslandBase(config) {
   group.add(landMesh);
 
   // Acantilado de roca caliza alrededor de la base
-  const rockCliffMat = new THREE.MeshLambertMaterial({ color: 0x9c8b78, flatShading: true });
+  const rockCliffMat = new THREE.MeshLambertMaterial({ color: rockColor, flatShading: true });
   const cliffMesh = new THREE.Mesh(landGeo, rockCliffMat);
   cliffMesh.scale.set(0.98, 0.9, 0.98);
   cliffMesh.position.y = baseHeight - 0.25;
@@ -432,18 +441,68 @@ function createStoneStairs(x, y, z, width = 1.4, steps = 5, totalH = 0.8, rotY =
   const stepD = 0.35;
 
   for (let s = 0; s < steps; s++) {
+    // Cada peldaño es un bloque macizo desde la base (y) hasta su huella: no flota sobre el terreno
     const step = new THREE.Mesh(
-      new THREE.BoxGeometry(width, stepH, stepD * (steps - s)),
+      new THREE.BoxGeometry(width, stepH * (s + 1), stepD * (steps - s)),
       stoneMat
     );
-    step.position.set(0, y + (s * stepH) + stepH / 2, -(s * stepD * 0.5));
+    step.position.set(0, y + (stepH * (s + 1)) / 2, -(s * stepD * 0.5));
     step.castShadow = true;
     stairs.add(step);
   }
 
+  // Ánforas de aceite y un barril flanqueando la escalinata
+  const sideX = width / 2 + 0.4;
+  const frontZ = (stepD * steps) / 2 - 0.1;
+  stairs.add(createAmphora(-sideX, y, frontZ, 0.95));
+  stairs.add(createAmphora(-sideX - 0.35, y, frontZ - 0.25, 0.75));
+  stairs.add(createWoodBarrel(sideX, y, frontZ - 0.1, 0.9));
+
   stairs.position.set(x, 0, z);
   stairs.rotation.y = rotY;
   return stairs;
+}
+
+// Props de vida estilo Ikariam: barriles y cajas de embalaje (geometrías/materiales compartidos)
+const PROP_GEO = {
+  barrel: new THREE.CylinderGeometry(0.2, 0.17, 0.42, 10),
+  hoop: new THREE.TorusGeometry(0.19, 0.012, 4, 12),
+  crate: new THREE.BoxGeometry(0.44, 0.38, 0.44)
+};
+const PROP_MAT = {
+  barrel: new THREE.MeshLambertMaterial({ color: 0x8a5a2b }),
+  hoop: new THREE.MeshLambertMaterial({ color: 0x3f3f46 }),
+  crate: new THREE.MeshLambertMaterial({ color: 0xb08850 })
+};
+
+function createWoodBarrel(x, y, z, scale = 1) {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(PROP_GEO.barrel, PROP_MAT.barrel);
+  body.castShadow = true;
+  g.add(body);
+  [-0.1, 0.1].forEach(oy => {
+    const hoop = new THREE.Mesh(PROP_GEO.hoop, PROP_MAT.hoop);
+    hoop.rotation.x = Math.PI / 2;
+    hoop.position.y = oy;
+    g.add(hoop);
+  });
+  g.scale.setScalar(scale);
+  g.position.set(x, y + 0.21 * scale, z);
+  return g;
+}
+
+function createCrateStack(x, y, z, rotY = 0) {
+  const g = new THREE.Group();
+  [[0, 0, 0], [0.46, 0, 0.04], [0.2, 0.38, 0.02]].forEach(([cx, cy, cz], i) => {
+    const c = new THREE.Mesh(PROP_GEO.crate, PROP_MAT.crate);
+    c.position.set(cx, cy + 0.19, cz);
+    c.rotation.y = i * 0.12;
+    c.castShadow = true;
+    g.add(c);
+  });
+  g.position.set(x, y, z);
+  g.rotation.y = rotY;
+  return g;
 }
 
 // Helper: Muelle de madera integrado en la costa
@@ -468,6 +527,13 @@ function createHarborPier(x, z, length = 3.6, rotY = 0) {
     });
   });
 
+  // Props portuarios: barriles, cajas apiladas y ánfora de aceite junto a la orilla
+  const deckY = 0.4;
+  dockGroup.add(createWoodBarrel(-0.38, deckY, 0.5, 1.0));
+  dockGroup.add(createWoodBarrel(-0.1, deckY, 0.4, 0.85));
+  dockGroup.add(createCrateStack(0.18, deckY, 0.85, 0.2));
+  dockGroup.add(createAmphora(-0.45, deckY, 1.25, 0.8));
+
   dockGroup.position.set(x, 0, z);
   dockGroup.rotation.y = rotY;
   return dockGroup;
@@ -487,6 +553,11 @@ function createGreekColumn(x, y, z, height = 2.2, radius = 0.22, color = 0xf5f3e
   shaft.castShadow = true;
   colGroup.add(shaft);
 
+  // Capitel cúbico (bloque bajo el ábaco)
+  const capital = new THREE.Mesh(new THREE.BoxGeometry(radius * 2.15, 0.22, radius * 2.15), mat);
+  capital.position.y = height + 0.06;
+  colGroup.add(capital);
+
   const cap = new THREE.Mesh(new THREE.BoxGeometry(radius * 2.6, 0.18, radius * 2.6), mat);
   cap.position.y = height + 0.25;
   colGroup.add(cap);
@@ -504,6 +575,38 @@ function createPedimentRoof(width, depth, height, roofColor = 0xb85428, stoneCol
   );
   cornice.position.y = 0.12;
   roofGroup.add(cornice);
+
+  // Molduras bajo el tejado: friso de dentículos en los 4 lados (un solo InstancedMesh)
+  const dentilW = 0.16, dentilStep = 0.3;
+  const nX = Math.max(2, Math.floor((width * 1.0) / dentilStep));
+  const nZ = Math.max(2, Math.floor((depth * 1.0) / dentilStep));
+  const dentils = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(dentilW, 0.14, dentilW),
+    new THREE.MeshLambertMaterial({ color: stoneColor }),
+    (nX + nZ) * 2
+  );
+  const dm = new THREE.Matrix4();
+  let di = 0;
+  for (let i = 0; i < nX; i++) {
+    const px = -width * 0.5 + (i + 0.5) * (width / nX);
+    dm.makeTranslation(px, -0.07, depth * 0.5 - 0.04); dentils.setMatrixAt(di++, dm);
+    dm.makeTranslation(px, -0.07, -depth * 0.5 + 0.04); dentils.setMatrixAt(di++, dm);
+  }
+  for (let i = 0; i < nZ; i++) {
+    const pz = -depth * 0.5 + (i + 0.5) * (depth / nZ);
+    dm.makeTranslation(width * 0.5 - 0.04, -0.07, pz); dentils.setMatrixAt(di++, dm);
+    dm.makeTranslation(-width * 0.5 + 0.04, -0.07, pz); dentils.setMatrixAt(di++, dm);
+  }
+  dentils.instanceMatrix.needsUpdate = true;
+  roofGroup.add(dentils);
+
+  // Listel de terracota bajo la cornisa
+  const trim = new THREE.Mesh(
+    new THREE.BoxGeometry(width * 1.0, 0.05, depth * 1.0),
+    new THREE.MeshLambertMaterial({ color: roofColor })
+  );
+  trim.position.y = -0.16;
+  roofGroup.add(trim);
 
   const shape = new THREE.Shape();
   shape.moveTo(-width / 2, 0);
@@ -718,8 +821,8 @@ function createTenderGreekBean(name, mainColorHex, roleType = 'citizen') {
   beanGroup.add(fullBody);
 
   const visorGeo = new THREE.SphereGeometry(0.46, 16, 16, 0, Math.PI, 0, Math.PI);
-  visorGeo.scale(0.85, 0.68, 0.42);
-  const visorMat = new THREE.MeshLambertMaterial({ color: 0xf8fafc });
+  visorGeo.scale(0.72, 0.56, 0.36); // más pequeño: deja ver el color del cuerpo
+  const visorMat = new THREE.MeshLambertMaterial({ color: 0xdbeafe, transparent: true, opacity: 0.8 });
   const visor = new THREE.Mesh(visorGeo, visorMat);
   visor.position.set(0, 1.28, 0.46);
   visor.rotation.x = Math.PI / 2;
@@ -766,68 +869,121 @@ function createTenderGreekBean(name, mainColorHex, roleType = 'citizen') {
   footRight.position.set(0.32, 0.22, 0.05);
   beanGroup.add(footRight);
 
-  if (roleType === 'oracle' || roleType === 'wizard') {
-    const laurelTorus = new THREE.Mesh(
-      new THREE.TorusGeometry(0.55, 0.06, 8, 24),
-      new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.8, roughness: 0.3 })
-    );
+  // Accesorios de personalidad por rol (la cabeza/tope del cuerpo está a y≈1.75)
+  const accent = (hex, extra = {}) => new THREE.MeshLambertMaterial(Object.assign({ color: hex }, extra));
+  if (roleType === 'oracle') {
+    // Corona de laurel dorada brillante (anillo + hojas)
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0x854d0e, metalness: 0.8, roughness: 0.25 });
+    const laurelTorus = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.06, 8, 24), goldMat);
     laurelTorus.rotateX(Math.PI / 2);
     laurelTorus.position.set(0, 1.76, 0);
     beanGroup.add(laurelTorus);
-
-    const sash = new THREE.Mesh(
-      new THREE.TorusGeometry(0.66, 0.08, 6, 20),
-      new THREE.MeshLambertMaterial({ color: 0x4f46e5 })
-    );
+    const leafGeo = new THREE.SphereGeometry(0.09, 6, 6);
+    leafGeo.scale(0.6, 0.3, 1.5);
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      const leaf = new THREE.Mesh(leafGeo, goldMat);
+      leaf.position.set(Math.cos(a) * 0.58, 1.78, Math.sin(a) * 0.58);
+      leaf.rotation.y = -a;
+      beanGroup.add(leaf);
+    }
+    const sash = new THREE.Mesh(new THREE.TorusGeometry(0.66, 0.08, 6, 20), accent(0x4f46e5));
     sash.rotateX(Math.PI / 3);
     sash.rotateY(Math.PI / 4);
     sash.position.set(0, 1.15, 0);
     beanGroup.add(sash);
-  } else if (roleType === 'treasurer') {
-    const headband = new THREE.Mesh(
-      new THREE.TorusGeometry(0.64, 0.06, 6, 20),
-      new THREE.MeshLambertMaterial({ color: 0x059669 })
-    );
-    headband.rotateX(Math.PI / 2);
-    headband.position.set(0, 1.74, 0);
-    beanGroup.add(headband);
-
-    const scroll = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.1, 0.1, 0.5, 8),
-      new THREE.MeshLambertMaterial({ color: 0xfef3c7 })
-    );
-    scroll.rotateZ(Math.PI / 3);
-    scroll.position.set(0.68, 0.95, 0.2);
-    beanGroup.add(scroll);
-  } else if (roleType === 'merchant') {
-    const hat = new THREE.Mesh(
-      new THREE.ConeGeometry(0.75, 0.28, 16),
-      new THREE.MeshLambertMaterial({ color: 0xd97706 })
-    );
-    hat.position.set(0, 1.85, 0);
+  } else if (roleType === 'wizard') {
+    // Gorro cónico + capa
+    const hat = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1.0, 16), accent(0x1e3a8a));
+    hat.position.set(0, 2.35, 0);
+    hat.castShadow = true;
     beanGroup.add(hat);
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.68, 0.06, 20), accent(0x1e3a8a));
+    brim.position.set(0, 1.86, 0);
+    beanGroup.add(brim);
+    const capeGeo = new THREE.CylinderGeometry(0.5, 0.78, 1.35, 14, 1, true, Math.PI * 0.5, Math.PI);
+    const cape = new THREE.Mesh(capeGeo, accent(0x1e40af, { side: THREE.DoubleSide }));
+    cape.position.set(0, 1.12, -0.28);
+    beanGroup.add(cape);
+    const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.1), new THREE.MeshBasicMaterial({ color: 0xfde047 }));
+    star.position.set(0, 2.4, 0.38);
+    beanGroup.add(star);
+  } else if (roleType === 'treasurer') {
+    // Visera de banquero + saco de monedas
+    const visorBand = new THREE.Mesh(new THREE.TorusGeometry(0.64, 0.06, 6, 20), accent(0x065f46));
+    visorBand.rotateX(Math.PI / 2);
+    visorBand.position.set(0, 1.74, 0);
+    beanGroup.add(visorBand);
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.05, 16, 1, false, -Math.PI / 2, Math.PI), accent(0x064e3b));
+    brim.position.set(0, 1.78, 0.5);
+    beanGroup.add(brim);
+    const sack = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 12), accent(0xd6b87a));
+    sack.scale.set(1, 1.15, 1);
+    sack.position.set(0.78, 0.7, 0.12);
+    beanGroup.add(sack);
+    const sackTie = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.12, 8), accent(0x92400e));
+    sackTie.position.set(0.78, 1.0, 0.12);
+    beanGroup.add(sackTie);
+    const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.03, 12), new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.85, roughness: 0.2 }));
+    coin.rotation.x = Math.PI / 2;
+    coin.position.set(0.78, 0.72, 0.4);
+    beanGroup.add(coin);
+  } else if (roleType === 'merchant') {
+    // Gorra + mochila de pedidos
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.64, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2.4), accent(0x9a3412));
+    cap.position.set(0, 1.72, 0);
+    beanGroup.add(cap);
+    const capBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.05, 16, 1, false, -Math.PI / 2, Math.PI), accent(0x7c2d12));
+    capBrim.position.set(0, 1.78, 0.52);
+    beanGroup.add(capBrim);
+    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.75, 0.32), accent(0xfbbf24));
+    pack.position.set(0, 1.05, -0.68);
+    pack.castShadow = true;
+    beanGroup.add(pack);
+    const packFlap = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.2, 0.34), accent(0xb45309));
+    packFlap.position.set(0, 1.35, -0.68);
+    beanGroup.add(packFlap);
   } else if (roleType === 'herald') {
-    const band = new THREE.Mesh(
-      new THREE.TorusGeometry(0.64, 0.08, 8, 20),
-      new THREE.MeshLambertMaterial({ color: 0x0284c7 })
-    );
+    // Pompón fiestero festivo
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.64, 0.08, 8, 20), accent(0x0369a1));
     band.rotateX(Math.PI / 2);
     band.position.set(0, 1.74, 0);
     beanGroup.add(band);
+    const pom = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 12), accent(0xfde047));
+    pom.position.set(0, 2.1, 0);
+    beanGroup.add(pom);
+    [0xf472b6, 0x34d399, 0xf97316].forEach((c, i) => {
+      const a = (i / 3) * Math.PI * 2;
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), accent(c));
+      dot.position.set(Math.cos(a) * 0.2, 2.2, Math.sin(a) * 0.2);
+      beanGroup.add(dot);
+    });
   } else if (roleType === 'astronomer') {
-    const glassGeo = new THREE.BoxGeometry(0.68, 0.12, 0.2);
-    const glassMat = new THREE.MeshStandardMaterial({ color: 0xa855f7, emissive: 0x581c87, roughness: 0.2 });
+    // Visor holográfico cian neón
+    const glassGeo = new THREE.BoxGeometry(0.72, 0.14, 0.2);
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x06b6d4, emissiveIntensity: 0.9, roughness: 0.2, transparent: true, opacity: 0.85 });
     const glasses = new THREE.Mesh(glassGeo, glassMat);
-    glasses.position.set(0, 1.34, 0.58);
+    glasses.position.set(0, 1.34, 0.6);
     beanGroup.add(glasses);
-  } else if (roleType === 'athlete') {
-    const ribbon = new THREE.Mesh(
-      new THREE.TorusGeometry(0.65, 0.09, 8, 24),
-      new THREE.MeshLambertMaterial({ color: 0xdc2626 })
+    const holo = new THREE.Mesh(
+      new THREE.RingGeometry(0.16, 0.19, 24),
+      new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.7, side: THREE.DoubleSide, blending: THREE.AdditiveBlending })
     );
+    holo.position.set(0, 1.34, 0.82);
+    beanGroup.add(holo);
+  } else if (roleType === 'athlete') {
+    // Bandana de entrenamiento en la frente + nudo lateral
+    const ribbon = new THREE.Mesh(new THREE.TorusGeometry(0.65, 0.09, 8, 24), accent(0xf8fafc));
     ribbon.rotateX(Math.PI / 2);
-    ribbon.position.set(0, 1.74, 0);
+    ribbon.position.set(0, 1.62, 0);
     beanGroup.add(ribbon);
+    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), accent(0xf8fafc));
+    knot.position.set(0.62, 1.62, -0.2);
+    beanGroup.add(knot);
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.34, 0.05), accent(0xf8fafc));
+    tail.position.set(0.7, 1.45, -0.24);
+    tail.rotation.z = 0.35;
+    beanGroup.add(tail);
   }
 
   beanGroup.userData = {
@@ -841,6 +997,201 @@ function createTenderGreekBean(name, mainColorHex, roleType = 'citizen') {
   return beanGroup;
 }
 
+// --- HELPERS DE GEOGRAFÍA DISTINTIVA POR ISLA ---
+
+// Peñón de roca viva por niveles con acantilados verticales, que surge directo del mar.
+// tiers: [{ r, top, notch, notchW, lobeWest }]; el frente (+z) puede tener una muesca estrecha para escalinatas.
+function createLimestoneCrag(cfg) {
+  const { tiers, bottom = -0.7, color = 0x78716c, spikes = true } = cfg;
+  const group = new THREE.Group();
+  const base = new THREE.Color(color);
+  const SEG = 44;
+  const angDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+  const radial = (t, i, a) => {
+    let k = 1 + Math.sin(a * 7 + i * 1.7) * 0.07 + Math.sin(a * 13 + i) * 0.04 + Math.cos(a * 3 + i) * 0.08;
+    const dF = angDiff(a, Math.PI / 2);
+    k *= 1 - (t.notch || 0) * Math.exp(-(dF * dF) / (t.notchW || 0.05));
+    const dW = angDiff(a, Math.PI);
+    k *= 1 + (t.lobeWest || 0) * Math.exp(-(dW * dW) / 0.4);
+    return t.r * k;
+  };
+
+  let prevTop = bottom;
+  tiers.forEach((t, i) => {
+    const shape = new THREE.Shape();
+    for (let s = 0; s < SEG; s++) {
+      const a = (s / SEG) * Math.PI * 2;
+      const r = radial(t, i, a);
+      // y de la forma -> -z tras rotateX: así a = π/2 apunta a +z (frente)
+      const px = Math.cos(a) * r, py = -Math.sin(a) * r;
+      if (s === 0) shape.moveTo(px, py); else shape.lineTo(px, py);
+    }
+    shape.closePath();
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: t.top - prevTop, bevelEnabled: false });
+    geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshLambertMaterial({ color: base.clone().offsetHSL(0, 0, i * 0.035), flatShading: true });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.y = prevTop;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+
+    // Agujas de roca verticales en el borde de cada nivel (salvo el frente)
+    if (spikes) {
+      const n = 9 - i * 2;
+      for (let k = 0; k < n; k++) {
+        const a = ((k + 0.37 * (i + 1)) / n) * Math.PI * 2;
+        if (Math.abs(angDiff(a, Math.PI / 2)) < 0.55) continue;
+        const r = radial(t, i, a) * 0.93;
+        const h = 1.0 + ((Math.sin(a * 5 + i) + 1) * 0.5) * 1.3;
+        const spike = new THREE.Mesh(
+          new THREE.ConeGeometry(0.35 + ((Math.cos(a * 3) + 1) * 0.5) * 0.35, h, 5),
+          new THREE.MeshLambertMaterial({ color: base.clone().offsetHSL(0, 0, -0.03 + i * 0.03), flatShading: true })
+        );
+        spike.position.set(Math.cos(a) * r, t.top + h / 2 - 0.1, Math.sin(a) * r);
+        spike.castShadow = true;
+        group.add(spike);
+      }
+    }
+    prevTop = t.top;
+  });
+
+  // Aguas someras turquesa y espuma alrededor del pie del acantilado
+  const outline = [];
+  for (let s = 0; s <= SEG; s++) {
+    const a = (s / SEG) * Math.PI * 2;
+    outline.push([Math.cos(a) * radial(tiers[0], 0, a) * 1.28, -Math.sin(a) * radial(tiers[0], 0, a) * 1.28]);
+  }
+  const shallowShape = new THREE.Shape();
+  outline.forEach(([px, py], s) => (s === 0 ? shallowShape.moveTo(px, py) : shallowShape.lineTo(px, py)));
+  const shallowGeo = new THREE.ShapeGeometry(shallowShape);
+  shallowGeo.rotateX(-Math.PI / 2);
+  const shallow = new THREE.Mesh(shallowGeo, new THREE.MeshBasicMaterial({ color: 0x14b8a6, transparent: true, opacity: 0.45, side: THREE.DoubleSide }));
+  shallow.position.y = 0.17;
+  group.add(shallow);
+  const foam = shallow.clone();
+  foam.material = new THREE.MeshBasicMaterial({ color: 0xf0fdfa, transparent: true, opacity: 0.36, side: THREE.DoubleSide });
+  foam.position.y = 0.21;
+  foam.scale.set(0.9, 0.9, 0.9);
+  group.add(foam);
+  dynamicCoastFoams.push(foam);
+
+  return group;
+}
+
+// Muralla almenada elíptica (InstancedMesh). gapFn(x, z) => true omite el tramo (puertas/escaleras)
+function createCrenellatedWall(rx, rz, y, h = 0.5, color = 0xe7e0d2, gapFn = null, count = 64) {
+  const g = new THREE.Group();
+  const perim = Math.PI * (3 * (rx + rz) - Math.sqrt((3 * rx + rz) * (rx + 3 * rz)));
+  const segLen = perim / count;
+  const mat = new THREE.MeshLambertMaterial({ color });
+  const walls = new THREE.InstancedMesh(new THREE.BoxGeometry(segLen * 1.08, h, 0.28), mat, count);
+  const merlons = new THREE.InstancedMesh(new THREE.BoxGeometry(segLen * 0.5, 0.2, 0.3), mat, count);
+  const d = new THREE.Object3D();
+  let n = 0;
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2;
+    const x = Math.cos(a) * rx, z = Math.sin(a) * rz;
+    if (gapFn && gapFn(x, z)) continue;
+    d.rotation.set(0, -Math.atan2(Math.cos(a) * rz, -Math.sin(a) * rx), 0);
+    d.position.set(x, y + h / 2, z);
+    d.updateMatrix();
+    walls.setMatrixAt(n, d.matrix);
+    d.position.y = y + h + 0.1;
+    d.updateMatrix();
+    merlons.setMatrixAt(n, d.matrix);
+    n++;
+  }
+  walls.count = n;
+  merlons.count = n;
+  walls.castShadow = true;
+  merlons.castShadow = true;
+  g.add(walls);
+  g.add(merlons);
+  return g;
+}
+
+// Puesto de mercado con toldo a rayas rojas y blancas
+function createStripedStall(x, y, z, rotY = 0) {
+  const g = new THREE.Group();
+  const wood = new THREE.MeshLambertMaterial({ color: 0x854d0e });
+  const counter = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.55, 0.8), wood);
+  counter.position.y = 0.28;
+  counter.castShadow = true;
+  g.add(counter);
+  [[-0.9, -0.38], [0.9, -0.38], [-0.9, 0.38], [0.9, 0.38]].forEach(([px, pz]) => {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.7, 6), wood);
+    pole.position.set(px, 0.85, pz);
+    g.add(pole);
+  });
+  const stripes = 8, sw = 2.2 / stripes;
+  for (let i = 0; i < stripes; i++) {
+    const s = new THREE.Mesh(
+      new THREE.BoxGeometry(sw, 0.07, 1.15),
+      new THREE.MeshLambertMaterial({ color: i % 2 === 0 ? 0xdc2626 : 0xf8fafc })
+    );
+    s.position.set(-1.1 + sw * (i + 0.5), 1.72, 0.05);
+    s.rotation.x = 0.16;
+    g.add(s);
+  }
+  g.add(createWoodBarrel(-0.5, 0.55, 0, 0.5));
+  g.add(createAmphora(0.5, 0.55, 0, 0.55));
+  g.position.set(x, y, z);
+  g.rotation.y = rotY;
+  return g;
+}
+
+// Graderío de mini-estadio clásico (medio anillo escalonado) con pista de arena
+function createStadiumTiers(inner = 1.3, tiers = 4, tierW = 0.42, tierH = 0.28) {
+  const g = new THREE.Group();
+  for (let i = 0; i < tiers; i++) {
+    const ri = inner + i * tierW, ro = ri + tierW;
+    const shape = new THREE.Shape();
+    shape.absarc(0, 0, ro, 0, Math.PI, false);
+    shape.absarc(0, 0, ri, Math.PI, 0, true);
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: tierH * (i + 1), bevelEnabled: false });
+    geo.rotateX(-Math.PI / 2);
+    const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: i % 2 === 0 ? 0xe7e0d2 : 0xcbbfa8, flatShading: true }));
+    m.castShadow = true;
+    m.receiveShadow = true;
+    g.add(m);
+  }
+  const track = new THREE.Mesh(new THREE.CylinderGeometry(inner, inner, 0.06, 24), new THREE.MeshLambertMaterial({ color: 0xfde68a }));
+  track.position.y = 0.03;
+  g.add(track);
+  return g;
+}
+
+// Puente de arco de piedra sobre el agua (eje X)
+function createStoneArchBridge(length = 3.4, width = 1.3, deckY = 1.72) {
+  const g = new THREE.Group();
+  const hr = Math.min(length * 0.29, deckY - 0.55);
+  const shape = new THREE.Shape();
+  shape.moveTo(-length / 2, -0.2);
+  shape.lineTo(length / 2, -0.2);
+  shape.lineTo(length / 2, deckY);
+  shape.lineTo(-length / 2, deckY);
+  shape.closePath();
+  const hole = new THREE.Path();
+  hole.moveTo(-hr, 0);
+  hole.lineTo(hr, 0);
+  hole.absarc(0, 0, hr, 0, Math.PI, false);
+  shape.holes.push(hole);
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: width, bevelEnabled: false });
+  geo.translate(0, 0, -width / 2);
+  const stone = new THREE.MeshLambertMaterial({ color: 0xd6cfc2, flatShading: true });
+  const body = new THREE.Mesh(geo, stone);
+  body.castShadow = true;
+  body.receiveShadow = true;
+  g.add(body);
+  [-1, 1].forEach(sz => {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(length, 0.26, 0.14), stone);
+    rail.position.set(0, deckY + 0.13, sz * (width / 2 - 0.07));
+    g.add(rail);
+  });
+  return g;
+}
+
 // --- CONSTRUCCIÓN DE TODAS LAS ISLAS CON RELIEVE ESCULPIDO REALISTA IKARIAM ---
 function buildAllSculptedIslands() {
   // ==========================================
@@ -851,11 +1202,16 @@ function buildAllSculptedIslands() {
   const islFaro = new THREE.Group();
 
   // Base de acantilado del peñón
-  const cragBase = createOrganicIslandBase({
-    radiusX: 5.2, radiusZ: 5.0,
-    baseHeight: 0.8,
-    cliffHeight: 1.2,
-    shapeFn: (a) => 1.0 + Math.sin(a * 3) * 0.15 + Math.cos(a * 5) * 0.08
+  // Peñón escarpado de caliza viva (0x78716c) con acantilados verticales surgiendo del mar turquesa.
+  // Muesca estrecha al frente (+z) por donde sube la escalinata.
+  const cragBase = createLimestoneCrag({
+    color: 0x78716c,
+    bottom: -0.7,
+    tiers: [
+      { r: 5.4, top: 0.9 },
+      { r: 5.0, top: 1.9, notch: 0.5, notchW: 0.04 },
+      { r: 4.3, top: 2.45, notch: 0.35, notchW: 0.04 }
+    ]
   });
   islFaro.add(cragBase);
 
@@ -947,6 +1303,32 @@ function buildAllSculptedIslands() {
   dome.position.y = 12.3;
   pharosBuilding.add(dome);
 
+  // Brasero de fuego perpetuo en la cima, junto al núcleo
+  const brazierBowl = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.42, 0.22, 0.26, 12),
+    new THREE.MeshStandardMaterial({ color: 0x92400e, metalness: 0.7, roughness: 0.45 })
+  );
+  brazierBowl.position.set(0, 13.95, 0);
+  pharosBuilding.add(brazierBowl);
+  const brazierStem = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.07, 0.12, 0.3, 8),
+    new THREE.MeshStandardMaterial({ color: 0x78350f, metalness: 0.6, roughness: 0.5 })
+  );
+  brazierStem.position.set(0, 13.78, 0);
+  pharosBuilding.add(brazierStem);
+
+  const flameMat = new THREE.MeshBasicMaterial({ color: 0xfb923c, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
+  const flameCoreMat = new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
+  faroFlameOuter = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.85, 10), flameMat);
+  faroFlameOuter.position.set(0, 14.5, 0);
+  pharosBuilding.add(faroFlameOuter);
+  faroFlameInner = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.55, 8), flameCoreMat);
+  faroFlameInner.position.set(0, 14.4, 0);
+  pharosBuilding.add(faroFlameInner);
+  faroFlameLight = new THREE.PointLight(0xff9a3c, 1.1, 14);
+  faroFlameLight.position.set(0, 14.7, 0);
+  pharosBuilding.add(faroFlameLight);
+
   // Orbe Central IA
   const coreGeo = new THREE.SphereGeometry(0.55, 16, 16);
   const coreMat = new THREE.MeshStandardMaterial({
@@ -1003,7 +1385,7 @@ function buildAllSculptedIslands() {
   islandsMap["FARO_AI"] = { center: pos0, meshGroup: islFaro };
 
   // Guardián del Faro
-  const faroOracle = createTenderGreekBean("Oráculo IA", 0xfaf5eb, 'oracle');
+  const faroOracle = createTenderGreekBean("Oráculo IA", 0x4f46e5, 'oracle');
   faroOracle.position.set(pos0.x, 2.5, pos0.z + 2.4);
   scene.add(faroOracle);
 
@@ -1033,7 +1415,16 @@ function buildAllSculptedIslands() {
   isl1.add(base1);
 
   // 2. Terraza de la Acrópolis superior (donde se erige el Ayuntamiento)
-  const acropolis = createElevatedTerrace(0, 1.4, -0.8, 4.4, 3.6, 0.85, 0x608c3a, 0xab9e8d);
+  // Nivel inferior: zócalo amurallado con plaza pavimentada de mármol claro
+  isl1.add(createElevatedTerrace(0, 0.75, 0.3, 6.0, 4.6, 0.7, 0xf1f5f9, 0xcfc6b6));
+  const plinthWall = createCrenellatedWall(5.85, 4.45, 1.5, 0.5, 0xe7e0d2, (x, z) => Math.abs(x) < 1.7 && z > 0);
+  plinthWall.position.set(0, 0, 0.3);
+  isl1.add(plinthWall);
+  // Escalinata de la plaza a la acrópolis superior
+  isl1.add(createStoneStairs(0, 1.55, 3.7, 2.0, 5, 0.75, 0));
+
+  // Nivel superior: acrópolis con ayuntamiento y academia (plaza de mármol)
+  const acropolis = createElevatedTerrace(0, 1.4, -0.8, 4.4, 3.6, 0.85, 0xf1f5f9, 0xab9e8d);
   isl1.add(acropolis);
 
   // 3. Cerro rocoso natural de fondo detrás del templo
@@ -1110,7 +1501,7 @@ function buildAllSculptedIslands() {
   islandsMap["CHATBOTDAVYMAT"] = islandsMap["DAVYMAT"]; // compatibilidad
 
   // DavyBot (El Sabio del Chatbot)
-  const davyBot = createTenderGreekBean("DavyBot", 0xe2e8f0, 'wizard');
+  const davyBot = createTenderGreekBean("DavyBot", 0x1d4ed8, 'wizard');
   davyBot.position.set(pos1.x, 1.5, pos1.z + 1.6);
   scene.add(davyBot);
 
@@ -1142,6 +1533,57 @@ function buildAllSculptedIslands() {
   // Terraza del Tesoro de Hermes
   const bankTerrace = createElevatedTerrace(0, 1.3, -0.6, 4.2, 3.4, 0.8, 0x5a8335, 0xb0a493);
   isl2.add(bankTerrace);
+
+  // Terrazas agrícolas en gradas bajo la bóveda (cultivo)
+  isl2.add(createElevatedTerrace(0, 0.7, -0.6, 6.3, 5.0, 0.45, 0x8fb63e, 0xb0a493));
+  isl2.add(createElevatedTerrace(0, 1.1, -0.6, 5.2, 4.1, 0.4, 0x7aa63a, 0xb8ab99));
+
+  // Surcos de cultivo en los flancos de la terraza baja (InstancedMesh)
+  const furrowMat = new THREE.MeshLambertMaterial({ color: 0x4d7c0f });
+  const furrows = new THREE.InstancedMesh(new THREE.BoxGeometry(0.14, 0.05, 1), furrowMat, 8);
+  const fd = new THREE.Object3D();
+  let fn = 0;
+  [-1, 1].forEach(sx => {
+    [5.45, 5.75, 6.05, 6.3].slice(0, 4).forEach(ax => {
+      const half = 5.0 * Math.sqrt(Math.max(0, 1 - (ax / 6.3) * (ax / 6.3))) * 0.7;
+      if (half < 0.3) return;
+      fd.position.set(sx * ax, 1.18, -0.6);
+      fd.scale.set(1, 1, half * 2);
+      fd.updateMatrix();
+      furrows.setMatrixAt(fn++, fd.matrix);
+    });
+  });
+  furrows.count = fn;
+  isl2.add(furrows);
+
+  // Sendero de piedra en zigzag que sube por las gradas hasta el templo
+  const pathMat = new THREE.MeshLambertMaterial({ color: 0xd6d3d1 });
+  const slabs = new THREE.InstancedMesh(new THREE.BoxGeometry(0.9, 0.07, 0.3), pathMat, 20);
+  const sd = new THREE.Object3D();
+  let sn = 0;
+  for (let z = 4.2; z > 2.5; z -= 0.34) {
+    const y = z > 3.6 ? 1.2 : (z > 2.9 ? 1.57 : 2.17);
+    sd.position.set(Math.sin(z * 2.2) * 0.7, y, z);
+    sd.rotation.y = Math.sin(z * 2.2) * 0.25;
+    sd.updateMatrix();
+    slabs.setMatrixAt(sn++, sd.matrix);
+  }
+  slabs.count = sn;
+  isl2.add(slabs);
+
+  // Arboleda densa de olivos rodeando la bóveda del tesoro (dos anillos, uno por grada)
+  for (let i = 0; i < 18; i++) {
+    const a = (i / 18) * Math.PI * 2;
+    const x = Math.cos(a) * 5.75, z = -0.6 + Math.sin(a) * 4.5;
+    if (Math.abs(x) < 1.8 && Math.sin(a) > 0) continue; // deja libre el sendero
+    isl2.add(createOliveTree(x, z, 0.85 + ((Math.sin(i * 3.1) + 1) * 0.15), 1.17));
+  }
+  for (let i = 0; i < 13; i++) {
+    const a = ((i + 0.5) / 13) * Math.PI * 2;
+    const x = Math.cos(a) * 4.75, z = -0.6 + Math.sin(a) * 3.75;
+    if (Math.abs(x) < 1.8 && Math.sin(a) > 0) continue;
+    isl2.add(createOliveTree(x, z, 0.7 + ((Math.cos(i * 2.3) + 1) * 0.12), 1.52));
+  }
 
   // Cerro olivar de fondo
   isl2.add(createSculptedHill(2.8, 2.0, -2.4, 2.0, 1.6, 1.5, 0x486b2a));
@@ -1202,7 +1644,7 @@ function buildAllSculptedIslands() {
   islandsMap["FONDOVECINOSDELAMESA"] = { center: pos2, meshGroup: isl2 };
 
   // Don Frijol
-  const fondoBot = createTenderGreekBean("Don Frijol", 0xe5d0ba, 'treasurer');
+  const fondoBot = createTenderGreekBean("Don Frijol", 0x047857, 'treasurer');
   fondoBot.position.set(pos2.x, 1.4, pos2.z + 1.5);
   scene.add(fondoBot);
 
@@ -1222,11 +1664,17 @@ function buildAllSculptedIslands() {
   const pos3 = ISLAND_COORDS["ECOMMERCE"];
   const isl3 = new THREE.Group();
 
+  // Herradura / media luna: ensenada profunda al frente (+z; en esta base a = -π/2) y amplia playa de arena dorada
   const base3 = createOrganicIslandBase({
     radiusX: 7.0, radiusZ: 6.6,
     baseHeight: 0.65,
     cliffHeight: 0.75,
-    shapeFn: (a) => 1.0 + Math.cos(a * 1.5) * 0.28 + Math.sin(a * 2) * 0.12
+    beachColor: 0xfde047,
+    beachScale: 1.3,
+    shapeFn: (a) => {
+      const d = Math.atan2(Math.sin(a + Math.PI / 2), Math.cos(a + Math.PI / 2));
+      return (1.0 + Math.sin(a * 2) * 0.06) * (1 - 0.62 * Math.exp(-(d * d) / 0.2));
+    }
   });
   isl3.add(base3);
 
@@ -1238,8 +1686,13 @@ function buildAllSculptedIslands() {
   const craneRock = createSculptedHill(2.5, 1.6, -1.8, 1.8, 1.8, 1.5, 0x827362);
   isl3.add(craneRock);
 
-  // Muelle dentro de la bahía protegida
-  isl3.add(createHarborPier(-0.5, 3.8, 3.6, Math.PI / 8));
+  // Dos muelles dentro de la bahía protegida
+  isl3.add(createHarborPier(-1.9, 2.2, 3.4, -0.12));
+  isl3.add(createHarborPier(1.9, 2.4, 3.2, 0.12));
+
+  // Mercado: dos puestos más con toldos a rayas rojas y blancas
+  isl3.add(createStripedStall(-3.3, 1.8, 0.5, 0.35));
+  isl3.add(createStripedStall(0.9, 1.8, 1.5, -0.3));
 
   // Puesto de mercado Ágora
   const marketGroup = new THREE.Group();
@@ -1252,11 +1705,22 @@ function buildAllSculptedIslands() {
 
   const awning = new THREE.Mesh(
     new THREE.BoxGeometry(2.8, 0.12, 1.8),
-    new THREE.MeshLambertMaterial({ color: 0xf43f5e })
+    new THREE.MeshLambertMaterial({ color: 0xdc2626 })
   );
   awning.position.set(0, 2.7, 0);
   awning.rotation.x = 0.15;
   marketGroup.add(awning);
+
+  // Franjas blancas sobre el toldo rojo (rayas vivas)
+  for (let i = 1; i < 8; i += 2) {
+    const stripe = new THREE.Mesh(
+      new THREE.BoxGeometry(2.8 / 8, 0.05, 1.82),
+      new THREE.MeshLambertMaterial({ color: 0xf8fafc })
+    );
+    stripe.position.set(-1.4 + (2.8 / 8) * (i + 0.5), 2.76, 0);
+    stripe.rotation.x = 0.15;
+    marketGroup.add(stripe);
+  }
 
   const crateMat = new THREE.MeshLambertMaterial({ color: 0xd97706 });
   [-0.8, 0.2, 0.8].forEach((cx) => {
@@ -1280,7 +1744,7 @@ function buildAllSculptedIslands() {
   islandsMap["ECOMMERCE"] = { center: pos3, meshGroup: isl3 };
 
   // ShopBot
-  const shopBot = createTenderGreekBean("ShopBot", 0xfbcfe8, 'merchant');
+  const shopBot = createTenderGreekBean("ShopBot", 0xea580c, 'merchant');
   shopBot.position.set(pos3.x - 0.6, 1.2, pos3.z + 1.2);
   scene.add(shopBot);
 
@@ -1363,7 +1827,7 @@ function buildAllSculptedIslands() {
   islandsMap["STAND"] = { center: pos4, meshGroup: isl4 };
 
   // PromoBean
-  const promoBean = createTenderGreekBean("PromoBean", 0xbae6fd, 'herald');
+  const promoBean = createTenderGreekBean("PromoBean", 0x0284c7, 'herald');
   promoBean.position.set(pos4.x + 1.2, 1.2, pos4.z + 1.0);
   scene.add(promoBean);
 
@@ -1383,23 +1847,34 @@ function buildAllSculptedIslands() {
   const pos5 = ISLAND_COORDS["APUESTASDEPORTIVAS"];
   const isl5 = new THREE.Group();
 
-  const base5 = createOrganicIslandBase({
-    radiusX: 5.6, radiusZ: 5.8,
-    baseHeight: 0.8,
-    cliffHeight: 1.1,
-    shapeFn: (a) => 1.0 + Math.cos(a * 3) * 0.18 + Math.sin(a * 5) * 0.08
+  // Monte Sagrado: pico rocoso elevado y empinado (tres niveles, muesca frontal para la escalera)
+  const base5 = createLimestoneCrag({
+    color: 0x8c7a66,
+    bottom: -0.7,
+    tiers: [
+      { r: 5.4, top: 1.0, lobeWest: 0.3 },
+      { r: 4.6, top: 2.2, notch: 0.4, notchW: 0.1 },
+      { r: 3.9, top: 3.2, notch: 0.6, notchW: 0.1 }
+    ]
   });
   isl5.add(base5);
 
-  // Cumbre sagrada del Tholos
-  const sacredSummit = createElevatedTerrace(0, 1.6, -0.6, 3.2, 3.2, 1.1, 0x547932, 0x8c7c6c);
+  // Cumbre sagrada del Tholos (elevada sobre el pico)
+  const sacredSummit = createElevatedTerrace(0, 3.1, -0.6, 3.2, 3.2, 1.1, 0x547932, 0x8c7c6c);
   isl5.add(sacredSummit);
+
+  // Graderío de mini-estadio clásico excavado en la ladera oeste
+  const stadium = createStadiumTiers(1.1, 3, 0.4, 0.28);
+  stadium.position.set(-4.2, 1.0, 1.6);
+  isl5.add(stadium);
 
   // Farallón rocoso de mar
   isl5.add(createSculptedHill(3.2, 1.4, -1.8, 1.4, 2.2, 1.2, 0x756555));
 
-  // Escalera de caracol de piedra
-  isl5.add(createStoneStairs(0, 0.8, 1.6, 1.6, 6, 1.0, 0));
+  // Escaleras en zigzag que trepan el pico: tres tramos alternando dirección (rise total 1.0 -> 3.1)
+  isl5.add(createStoneStairs(0.4, 1.0, 4.2, 1.2, 6, 0.7, Math.PI / 2));
+  isl5.add(createStoneStairs(0.4, 1.7, 2.9, 1.2, 6, 0.7, -Math.PI / 2));
+  isl5.add(createStoneStairs(0.4, 2.4, 1.6, 1.2, 6, 0.7, Math.PI / 2));
 
   // Muelle
   isl5.add(createHarborPier(0, 4.4, 3.0, 0));
@@ -1439,14 +1914,14 @@ function buildAllSculptedIslands() {
   tagComponent(oddsPrismMesh, { id: "quant_prism", name: "Prisma de Probabilidades", type: "analytics", metric: "Cuotas +EV detectadas" });
   tholosTemple.add(oddsPrismMesh);
 
-  tholosTemple.position.set(0, 0, -0.6);
+  tholosTemple.position.set(0, 1.5, -0.6); // elevado con la cumbre (+1.5)
   isl5.add(tholosTemple);
 
   const dial = new THREE.Mesh(
     new THREE.CylinderGeometry(0.4, 0.3, 0.8, 12),
     new THREE.MeshLambertMaterial({ color: 0xf1f5f9 })
   );
-  dial.position.set(2.0, 2.8, 0.8);
+  dial.position.set(2.0, 4.6, 0.8);
   isl5.add(dial);
 
   isl5.position.set(pos5.x, 0, pos5.z);
@@ -1455,7 +1930,7 @@ function buildAllSculptedIslands() {
   islandsMap["APUESTASDEPORTIVAS"] = { center: pos5, meshGroup: isl5 };
 
   // QuantBean
-  const quantBean = createTenderGreekBean("QuantBean", 0xe9d5ff, 'astronomer');
+  const quantBean = createTenderGreekBean("QuantBean", 0x7c3aed, 'astronomer');
   quantBean.position.set(pos5.x - 0.4, 2.6, pos5.z + 1.2);
   scene.add(quantBean);
 
@@ -1475,24 +1950,41 @@ function buildAllSculptedIslands() {
   const pos6 = ISLAND_COORDS["CRECIMIENTO_PERSONAL"];
   const isl6 = new THREE.Group();
 
-  const base6 = createOrganicIslandBase({
-    radiusX: 10.0, radiusZ: 5.6,
+  // ISLAS GEMELAS: dos islotes independientes con agua entre ellos, unidos por un puente de arco
+  // Islote oeste: arena y pesas
+  const westIslet = createOrganicIslandBase({
+    radiusX: 3.1, radiusZ: 3.0,
     baseHeight: 0.65,
     cliffHeight: 0.75,
-    shapeFn: (a) => 1.0 + Math.cos(a * 2) * 0.35 + Math.sin(a * 4) * 0.08
+    landColor: 0xe0c872, rockColor: 0xb8a27a, beachColor: 0xf3e2a0,
+    shapeFn: (a) => 1.0 + Math.sin(a * 3) * 0.06
   });
-  isl6.add(base6);
+  westIslet.position.set(-3.8, 0, 0);
+  isl6.add(westIslet);
 
-  // Colina Oeste (Gimnasio & Fuerza)
-  const westHill = createElevatedTerrace(-3.8, 1.2, 0, 3.2, 2.6, 0.75, 0x5a8335, 0x9e8f7e);
+  // Islote este: césped y academia
+  const eastIslet = createOrganicIslandBase({
+    radiusX: 3.1, radiusZ: 3.0,
+    baseHeight: 0.65,
+    cliffHeight: 0.75,
+    shapeFn: (a) => 1.0 + Math.cos(a * 3) * 0.06
+  });
+  eastIslet.position.set(3.8, 0, 0);
+  isl6.add(eastIslet);
+
+  // Puente de arco de piedra sobre el agua entre ambos islotes
+  isl6.add(createStoneArchBridge(3.4, 1.3, 1.72));
+
+  // Colina Oeste (Gimnasio & Fuerza) - arena
+  const westHill = createElevatedTerrace(-3.8, 1.2, 0, 2.5, 2.3, 0.75, 0xe8d28a, 0xb8a27a);
   isl6.add(westHill);
 
-  // Colina Este (Academia & Sabiduría)
-  const eastHill = createElevatedTerrace(3.8, 1.2, 0, 3.2, 2.6, 0.75, 0x5a8335, 0x9e8f7e);
+  // Colina Este (Academia & Sabiduría) - césped
+  const eastHill = createElevatedTerrace(3.8, 1.2, 0, 2.5, 2.3, 0.75, 0x5a8335, 0x9e8f7e);
   isl6.add(eastHill);
 
-  // Muelle en el valle central
-  isl6.add(createHarborPier(0, 3.6, 3.2, 0));
+  // Muelle en el frente del islote oeste
+  isl6.add(createHarborPier(-3.8, 2.6, 2.8, 0));
 
   // ZONA OESTE: PALESTRA OLÍMPICA
   const sandRing = new THREE.Mesh(
@@ -1549,7 +2041,7 @@ function buildAllSculptedIslands() {
   islandsMap["CRECIMIENTO_PERSONAL"] = { center: pos6, meshGroup: isl6 };
 
   // Coach Frijol
-  const coachBean = createTenderGreekBean("Coach Frijol", 0xfed7aa, 'athlete');
+  const coachBean = createTenderGreekBean("Coach Frijol", 0xdc2626, 'athlete');
   coachBean.position.set(pos6.x, 1.1, pos6.z + 1.2);
   scene.add(coachBean);
 
@@ -2305,12 +2797,13 @@ function animate() {
   if (seaMesh) {
     const posAttr = seaMesh.geometry.attributes.position;
     for (let i = 0; i < posAttr.count; i++) {
+      // El plano está rotado a XZ: la altura es Y (antes se escribía Z y el mar se colapsaba a una tira)
       const u = posAttr.getX(i);
-      const v = posAttr.getY(i);
-      const wave = Math.sin(u * 0.05 + v * 0.03 + time * 1.3) * 0.28 +
-                   Math.cos(u * 0.08 - v * 0.06 + time * 1.6) * 0.16 +
-                   Math.sin((u + v) * 0.15 + time * 2.2) * 0.07;
-      posAttr.setZ(i, wave);
+      const v = posAttr.getZ(i);
+      const wave = (Math.sin(u * 0.05 + v * 0.03 + time * 1.3) * 0.28 +
+                    Math.cos(u * 0.08 - v * 0.06 + time * 1.6) * 0.16 +
+                    Math.sin((u + v) * 0.15 + time * 2.2) * 0.07) * 0.45;
+      posAttr.setY(i, wave);
     }
     posAttr.needsUpdate = true;
     seaMesh.geometry.computeVertexNormals();
@@ -2342,6 +2835,14 @@ function animate() {
     oddsPrismMesh.rotation.x = time * 1.1;
     oddsPrismMesh.rotation.y = time * 1.3;
     oddsPrismMesh.position.y = 6.5 + Math.sin(time * 2.4) * 0.14;
+  }
+
+  // Fuego perpetuo parpadeante del brasero del Faro
+  if (faroFlameOuter) {
+    const f = 1 + Math.sin(time * 13) * 0.12 + Math.sin(time * 7.3 + 1.3) * 0.1;
+    faroFlameOuter.scale.set(1 + Math.sin(time * 9) * 0.08, f, 1 + Math.cos(time * 11) * 0.08);
+    faroFlameInner.scale.set(1, 1 + Math.sin(time * 17 + 0.6) * 0.18, 1);
+    faroFlameLight.intensity = 1.0 + Math.sin(time * 15) * 0.18 + Math.sin(time * 6.1) * 0.12;
   }
 
   // Brillo sutil del componente interactivo bajo el cursor
